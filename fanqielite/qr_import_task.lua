@@ -37,6 +37,18 @@ local messages = {
     empty_bookshelf = "官方账号书架中没有可导入的小说。",
 }
 
+for code, detail in pairs(Protocol.shelf_errors or {}) do
+    messages[code] = detail .. "本地书架未改变，可改用文件导入。"
+end
+for code in pairs(Protocol.safe_error_codes) do
+    local stage, reason = code:match("^(%a+)_(.+)$")
+    if not messages[code] and (stage == "shelf" or stage == "details") then
+        local label = stage == "shelf" and "读取书架列表失败" or "读取书籍详情失败"
+        messages[code] = label .. "：" .. (messages[reason] or "请检查插件更新。")
+            .. "本地书架未改变。"
+    end
+end
+
 local function exact_fields(value, allowed)
     if type(value) ~= "table" then return nil end
     for key in pairs(value) do

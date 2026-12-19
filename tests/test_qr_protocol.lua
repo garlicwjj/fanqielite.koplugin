@@ -150,4 +150,31 @@ for reason, expected_calls in pairs({ timeout = 2, interrupted = 2, limited = 1,
     assert(failure.code == reason and attempts == expected_calls)
 end
 
+for _, mode in ipairs({ "timeout", "limited", "invalid", "exception", "missing" }) do
+    local attempts, exits = 0, 0
+    local transport = {}
+    function transport:request(operation, input)
+        if operation == "shelf" then
+            attempts = attempts + 1
+            if mode == "exception" then error("private") end
+            if mode == "invalid" then return response({ code = -1 }) end
+            if mode == "limited" or (mode == "timeout" and attempts == 1) then
+                return nil, "private", mode
+            end
+        elseif operation == "details" then
+            assert(input.headers.Origin == "https://fanqienovel.com")
+            if mode == "missing" then return response({ code = 0, data = { book_list = {} } }) end
+        elseif operation == "logout" then exits = exits + 1 end
+        return client:request(operation, input)
+    end
+    local result = Protocol.finish(start, { client = transport, clock = options.clock, sleep = options.sleep })
+    assert(exits == 1 and result.logout_ok)
+    if mode == "timeout" then assert(attempts == 2 and result.kind == "success")
+    else
+        local expected = { invalid = "shelf_rejected", limited = "shelf_limited",
+            exception = "shelf_exception", missing = "details_items" }
+        assert(attempts == 1 and result.code == expected[mode])
+    end
+end
+
 print("QR protocol tests passed")

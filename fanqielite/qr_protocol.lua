@@ -49,7 +49,7 @@ local POLICIES = {
         path = "/api/book/simple/info",
         content_type = "application/json",
         allow_cookie = true,
-        request_headers = { "Referer" },
+        request_headers = { "Referer", "Origin" },
         response_headers = { "Set-Cookie" },
     },
     progress = {
@@ -86,6 +86,27 @@ local safe_error_codes = {
     bookshelf_failed = true,
     empty_bookshelf = true,
 }
+
+local shelf_errors = {
+    shelf_session = "书架请求缺少有效会话（S1），请检查网页登录状态。",
+    shelf_json = "官网书架返回内容无法解析（S2）。",
+    shelf_rejected = "官网未接受书架请求（S3），请确认同一账号能打开官网书架。",
+    shelf_items = "书架条目格式或数量异常（S4）。",
+    details_encode = "无法生成书籍详情请求（D1）。",
+    details_json = "书籍详情返回内容无法解析（D2）。",
+    details_rejected = "官网未接受书籍详情请求（D3）。",
+    details_items = "书籍详情缺失、重复或与书架不匹配（D4）。",
+    shelf_exception = "处理书架时遇到异常（S5）。",
+}
+for code in pairs(shelf_errors) do safe_error_codes[code] = true end
+for _, operation in ipairs({ "shelf", "details" }) do
+    for _, reason in ipairs({ "timeout", "interrupted", "denied", "limited", "server",
+            "redirect", "verification_required", "empty", "incomplete", "headers", "tls",
+            "status", "network", "oversize", "proxy", "timer", "dns", "request_invalid" }) do
+        safe_error_codes[operation .. "_" .. reason] = true
+    end
+end
+Protocol.shelf_errors = shelf_errors
 
 local function now(options)
     local clock = type(options) == "table" and options.clock or os.time
@@ -260,10 +281,14 @@ end
 
 local function clean_text(value, maximum, required)
     if type(value) ~= "string" or value:find("[%z\1-\31\127]") then
-        return required and nil or ""
+        if required then return nil end
+        return ""
     end
     value = value:match("^%s*(.-)%s*$")
-    if value == "" or #value > maximum then return required and nil or "" end
+    if value == "" or #value > maximum then
+        if required then return nil end
+        return ""
+    end
     return value
 end
 
@@ -279,9 +304,12 @@ local function shelf_ids(payload)
     local list = payload.data.book_shelf_info
     if #list > Import.MAX_BOOKS then return nil end
     local output, seen = {}, {}
+    local count = 0
     for key in pairs(list) do
+        count = count + 1
         if type(key) ~= "number" or key < 1 or key % 1 ~= 0 or key > #list then return nil end
     end
+    if count ~= #list then return nil end
     for _, item in ipairs(list) do
         if type(item) ~= "table" then return nil end
         local book_type = item.book_type
@@ -348,26 +376,43 @@ local function progress_by_id(payload, ids)
     return output
 end
 
-local function authenticated_request(transport, operation, jar, input)
+local function authenticated_request(transport, operation, jar, input, options)
     input = input or {}
     input.cookie = jar:header()
     input.headers = input.headers or request_headers(jar, false)
-    if not input.cookie or not input.headers then return nil end
-    local response = transport:request(operation, input)
-    if not response or not merge_response_cookies(jar, response) then return nil end
+    if not input.cookie or not input.headers then return nil, "shelf_session" end
+    if operation == "details" then input.headers.Origin = "https://fanqienovel.com" end
+    local response, _, reason = transport:request(operation, input)
+    if not response and operation == "shelf" and (reason == "timeout" or reason == "interrupted")
+            and pause(options) then
+        response, _, reason = transport:request(operation, input)
+    end
+    if not response then
+        local code = operation .. "_" .. (type(reason) == "string" and reason or "network")
+        return nil, safe_error_codes[code] and code or operation .. "_network"
+    end
+    if not merge_response_cookies(jar, response) then return nil, "shelf_session" end
     return response
 end
 
-local function fetch_books(transport, jar)
-    local shelf_response = authenticated_request(transport, "shelf", jar)
-    local ids = shelf_response and shelf_ids(decode_json(shelf_response.body))
-    if not ids then return nil, "bookshelf_failed" end
+local function fetch_books(transport, jar, options)
+    local shelf_response, shelf_err = authenticated_request(transport, "shelf", jar, nil, options)
+    if not shelf_response then return nil, shelf_err end
+    local shelf = decode_json(shelf_response.body)
+    if not shelf then return nil, "shelf_json" end
+    if tonumber(shelf.code) ~= 0 then return nil, "shelf_rejected" end
+    local ids = shelf_ids(shelf)
+    if not ids then return nil, "shelf_items" end
     if #ids == 0 then return nil, "empty_bookshelf" end
     local body = encode_json({ book_ids = ids })
-    if not body then return nil, "bookshelf_failed" end
-    local detail_response = authenticated_request(transport, "details", jar, { body = body })
-    local details = detail_response and details_by_id(decode_json(detail_response.body), ids)
-    if not details then return nil, "bookshelf_failed" end
+    if not body then return nil, "details_encode" end
+    local detail_response, detail_err = authenticated_request(transport, "details", jar, { body = body })
+    if not detail_response then return nil, detail_err end
+    local info = decode_json(detail_response.body)
+    if not info then return nil, "details_json" end
+    if tonumber(info.code) ~= 0 then return nil, "details_rejected" end
+    local details = details_by_id(info, ids)
+    if not details then return nil, "details_items" end
 
     local progress, progress_found = {}, false
     local progress_response = authenticated_request(transport, "progress", jar)
@@ -473,8 +518,13 @@ function Protocol.finish(start, options)
     end
     if not confirmed then jar:clear(); return { kind = "error", code = "expired" } end
 
-    local payload, fetch_err, progress_found = fetch_books(transport, jar)
-    local logout_ok = logout(transport, jar)
+    local fetched, payload, fetch_err, progress_found = pcall(fetch_books, transport, jar, options)
+    local exited, logout_ok = pcall(logout, transport, jar)
+    jar:clear()
+    logout_ok = exited and logout_ok == true
+    if not fetched then
+        return { kind = "error", code = "shelf_exception", logout_ok = logout_ok }
+    end
     if not payload then
         return { kind = "error", code = fetch_err or "bookshelf_failed", logout_ok = logout_ok }
     end
