@@ -212,4 +212,24 @@ assert(not reset_err:find(canary, 1, true), "sensitive timeout reset error leake
 assert(timeout_tostring_calls == 0, "sensitive timeout reset error was stringified")
 timeout_mode = "normal"
 timeout_error_value = "unsafe sensitive timeout framework error"
+local polling = assert(Client.new({ qr_poll = { method = "GET", path = "/status" } }))
+require("fanqielite.verified_tls").create = function()
+    return { connect = function(self)
+        local lines = { "HTTP/", "1.1 200 OK", "Set-Cookie: " .. canary, "" }
+        self.send = function(_, data) return #data end
+        self.receive = function() return table.remove(lines, 1) end
+        return 1
+    end }
+end
+for count, expected in ipairs({ "read_status", "read_status", "read_headers", "read_body" }) do
+    handler = function(request)
+        local connection = request.create()
+        assert(connection:connect("fanqienovel.com", 443))
+        assert(connection:send("GET") == 3)
+        for n = 1, count do connection:receive("*l") end
+        error(canary)
+    end
+    local result, message, reason = polling:request("qr_poll")
+    assert(not result and reason == expected and not message:find(canary, 1, true))
+end
 print("ephemeral HTTP tests passed")

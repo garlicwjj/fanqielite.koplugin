@@ -174,7 +174,7 @@ local function response_header_value(name, value)
     return output
 end
 
-local function fixed_request_error(value)
+local function fixed_request_error(value, phase)
     local lower = type(value) == "string" and value:lower() or ""
     if lower == "timeout" or lower == "wantread" or lower == "sink timeout" then
         return "一次性授权网络请求超时，已安全停止", "timeout"
@@ -184,10 +184,51 @@ local function fixed_request_error(value)
             or lower:find("self signed", 1, true) or lower:find("ca locations", 1, true) then
         return "一次性授权 HTTPS 证书验证失败，已安全停止", "tls"
     end
-    if lower == "closed" or lower == "connection reset by peer" then
+    if lower == "closed" or lower == "connection reset by peer"
+            or lower == "broken pipe" or lower:find("unexpected eof while reading", 1, true) then
         return "一次性授权连接中断", "interrupted"
     end
-    return "一次性授权网络请求失败，已安全停止", "network"
+    if lower == "host not found" or lower == "temporary failure in name resolution"
+            or lower == "name or service not known" then
+        return "无法解析官方域名", "dns"
+    end
+    if lower:find("malformed response headers", 1, true) then
+        return "官方响应头格式异常", "headers"
+    end
+    return "一次性授权网络请求失败，已安全停止", phase
+end
+
+-- LuaSec installs send/receive only after the verified handshake. Track
+-- the operation, never its arguments, response bytes or exception text.
+local function tracked_connection(mark)
+    local connection = VerifiedTLS.create()
+    local connect = connection.connect
+    function connection:connect(host, port)
+        mark("connect")
+        local ok, err = connect(self, host, port)
+        if not ok then return nil, err end
+        local send, receive = self.send, self.receive
+        function self:send(...)
+            mark("send")
+            return send(self, ...)
+        end
+        local in_headers, status_prefix = false, false
+        function self:receive(pattern, ...)
+            mark(in_headers and "read_headers" or "read_status")
+            local data, reason, partial = receive(self, pattern, ...)
+            if data and (status_prefix or data:sub(1, 5) == "HTTP/") then
+                status_prefix = data == "HTTP/"
+                in_headers = not status_prefix
+            end
+            if in_headers and data == "" then
+                in_headers = false
+                mark("read_body")
+            end
+            return data, reason, partial
+        end
+        return ok
+    end
+    return connection
 end
 
 local function fixed_status_error(code)
@@ -259,8 +300,13 @@ function Client:request(operation, input)
     if http.PROXY then return nil, "检测到 HTTP 代理，一次性授权已安全停止", "proxy" end
 
     local chunks, size, too_large = {}, 0, false
+    local phase = "setup"
+    local function mark(next_phase)
+        if phase ~= "read_body" then phase = next_phase end
+    end
     local function sink(chunk)
         if chunk then
+            mark("read_body")
             size = size + #chunk
             if size > Client.MAX_RESPONSE_BYTES then
                 too_large = true
@@ -278,6 +324,9 @@ function Client:request(operation, input)
         headers = headers,
         sink = sink,
     }
+    if operation == "qr_poll" or operation == "qr_init" then
+        request.create = function() return tracked_connection(mark) end
+    end
     if body ~= nil then request.source = ltn12.source.string(body) end
 
     local timeout_ready, timeout_err = configure_timeout()
@@ -285,8 +334,8 @@ function Client:request(operation, input)
     local called, ok, code, response_headers, status = pcall(http.request, request)
     if not restore_timeout() then return nil, TIMEOUT_RESET_ERROR, "timer" end
     if too_large then return nil, "一次性授权响应超过 2 MB，已安全停止", "oversize" end
-    if not called then return nil, fixed_request_error(ok) end
-    if not ok then return nil, fixed_request_error(code or status) end
+    if not called then return nil, fixed_request_error(ok, phase) end
+    if not ok then return nil, fixed_request_error(code or status, phase) end
     code = tonumber(code)
     if not code or code < 200 or code >= 300 then return nil, fixed_status_error(code) end
     for name in pairs(type(response_headers) == "table" and response_headers or {}) do

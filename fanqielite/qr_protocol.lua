@@ -72,6 +72,8 @@ local POLICIES = {
 }
 
 local safe_error_codes = {
+    setup = true, connect = true, send = true, read_status = true,
+    read_headers = true, read_body = true, dns = true,
     timeout = true, interrupted = true, tls = true, redirect = true,
     denied = true, limited = true, server = true, status = true,
     proxy = true, timer = true, oversize = true, empty = true,

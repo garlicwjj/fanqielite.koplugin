@@ -6,6 +6,13 @@ local rapidjson = require("rapidjson")
 local Task = {}
 
 local messages = {
+    setup = "请求初始化失败（Q1），请重启 KOReader。",
+    connect = "建立安全连接失败（Q2），请检查网络和设备时间。",
+    send = "发送请求失败（Q3），请稍后重试。",
+    read_status = "读取服务器状态失败（Q4），请稍后重试。",
+    read_headers = "读取响应头失败（Q5），请反馈此代码。",
+    read_body = "接收响应内容失败（Q6），请反馈此代码。",
+    dns = "无法解析官网域名（Q7），请检查网络。",
     timeout = "连接超时，请稍后重新扫码。",
     interrupted = "连接中断，请稍后重新扫码。",
     tls = "证书验证失败，请先校准 Kindle 日期和时间。",
