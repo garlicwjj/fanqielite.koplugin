@@ -177,25 +177,28 @@ end
 local function fixed_request_error(value)
     local lower = type(value) == "string" and value:lower() or ""
     if lower == "timeout" or lower == "wantread" or lower == "sink timeout" then
-        return "一次性授权网络请求超时，已安全停止"
+        return "一次性授权网络请求超时，已安全停止", "timeout"
     end
     if lower:find("certificate", 1, true) or lower:find("verify", 1, true)
             or lower:find("hostname", 1, true) or lower:find("issuer", 1, true)
             or lower:find("self signed", 1, true) or lower:find("ca locations", 1, true) then
-        return "一次性授权 HTTPS 证书验证失败，已安全停止"
+        return "一次性授权 HTTPS 证书验证失败，已安全停止", "tls"
     end
-    return "一次性授权网络请求失败，已安全停止"
+    if lower == "closed" or lower == "connection reset by peer" then
+        return "一次性授权连接中断", "interrupted"
+    end
+    return "一次性授权网络请求失败，已安全停止", "network"
 end
 
 local function fixed_status_error(code)
     code = tonumber(code)
     if code == 301 or code == 302 or code == 303 or code == 307 or code == 308 then
-        return "一次性授权返回重定向，已安全停止"
+        return "一次性授权返回重定向，已安全停止", "redirect"
     end
-    if code == 401 or code == 403 then return "一次性授权已失效或被拒绝" end
-    if code == 429 then return "一次性授权请求过于频繁，请稍后重试" end
-    if code and code >= 500 then return "一次性授权官方服务暂时异常，请稍后重试" end
-    return "一次性授权返回未接受的状态，已安全停止"
+    if code == 401 or code == 403 then return "一次性授权已失效或被拒绝", "denied" end
+    if code == 429 then return "一次性授权请求过于频繁，请稍后重试", "limited" end
+    if code and code >= 500 then return "一次性授权官方服务暂时异常，请稍后重试", "server" end
+    return "一次性授权返回未接受的状态，已安全停止", "status"
 end
 
 function Client.new(operations)
@@ -253,7 +256,7 @@ function Client:request(operation, input)
         headers["Content-Type"] = policy.content_type
         headers["Content-Length"] = #body
     end
-    if http.PROXY then return nil, "检测到 HTTP 代理，一次性授权已安全停止" end
+    if http.PROXY then return nil, "检测到 HTTP 代理，一次性授权已安全停止", "proxy" end
 
     local chunks, size, too_large = {}, 0, false
     local function sink(chunk)
@@ -278,19 +281,25 @@ function Client:request(operation, input)
     if body ~= nil then request.source = ltn12.source.string(body) end
 
     local timeout_ready, timeout_err = configure_timeout()
-    if not timeout_ready then return nil, timeout_err end
+    if not timeout_ready then return nil, timeout_err, "timer" end
     local called, ok, code, response_headers, status = pcall(http.request, request)
-    if not restore_timeout() then return nil, TIMEOUT_RESET_ERROR end
-    if too_large then return nil, "一次性授权响应超过 2 MB，已安全停止" end
+    if not restore_timeout() then return nil, TIMEOUT_RESET_ERROR, "timer" end
+    if too_large then return nil, "一次性授权响应超过 2 MB，已安全停止", "oversize" end
     if not called then return nil, fixed_request_error(ok) end
     if not ok then return nil, fixed_request_error(code or status) end
     code = tonumber(code)
     if not code or code < 200 or code >= 300 then return nil, fixed_status_error(code) end
-    if size == 0 and not policy.allow_empty then return nil, "一次性授权返回空响应，已安全停止" end
+    for name in pairs(type(response_headers) == "table" and response_headers or {}) do
+        local key = type(name) == "string" and name:lower()
+        if key == "bdturing-verify" or key == "x-vc-bdturing-parameters" then
+            return nil, "官方要求安全验证", "verification_required"
+        end
+    end
+    if size == 0 and not policy.allow_empty then return nil, "一次性授权返回空响应，已安全停止", "empty" end
     local content_length = type(response_headers) == "table"
         and tonumber(response_headers["content-length"] or response_headers["Content-Length"])
     if content_length and content_length ~= size then
-        return nil, "一次性授权响应传输不完整，已安全停止"
+        return nil, "一次性授权响应传输不完整，已安全停止", "incomplete"
     end
 
     local exposed = {}
@@ -299,7 +308,7 @@ function Client:request(operation, input)
         if policy.response_headers[lower] then
             local accepted = response_header_value(lower, value)
             if accepted == nil then
-                return nil, "一次性授权响应头无效，已安全停止"
+                return nil, "一次性授权响应头无效，已安全停止", "headers"
             end
             exposed[lower] = accepted
         end

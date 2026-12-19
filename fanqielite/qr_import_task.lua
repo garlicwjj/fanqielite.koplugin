@@ -6,6 +6,21 @@ local rapidjson = require("rapidjson")
 local Task = {}
 
 local messages = {
+    timeout = "连接超时，请稍后重新扫码。",
+    interrupted = "连接中断，请稍后重新扫码。",
+    tls = "证书验证失败，请先校准 Kindle 日期和时间。",
+    redirect = "官网要求跳转，已停止。请使用文件导入。",
+    denied = "官网拒绝访问或授权失效，请稍后重试。",
+    limited = "官网限制请求频率，请稍后再试。",
+    server = "官方服务暂时异常，请稍后再试。",
+    status = "官网返回异常状态，请检查插件更新。",
+    proxy = "检测到代理，请使用直连网络。",
+    timer = "网络计时组件异常，请重启 KOReader。",
+    oversize = "官网响应过大，请使用文件导入。",
+    empty = "官网返回空内容，请稍后重试。",
+    incomplete = "响应传输不完整，请稍后重试。",
+    headers = "官网响应头格式异常，请检查插件更新。",
+    request_invalid = "请求参数校验失败，请检查插件更新。",
     network = "无法连接番茄官方扫码服务，请检查 Wi-Fi 后重试。",
     invalid_response = "番茄官方扫码响应结构已变化，当前版本已安全停止。请更新插件后重试。",
     expired = "二维码已过期，请重新发起扫码导入。",
@@ -59,7 +74,7 @@ function Task.begin(options)
         if envelope.start ~= nil or not Protocol.safe_error_codes[envelope.code] then
             return nil, messages.invalid_response
         end
-        return nil, messages[envelope.code]
+        return nil, "生成二维码失败：" .. messages[envelope.code]
     end
     if envelope.kind ~= "start" or envelope.code ~= nil then return nil, messages.invalid_response end
     local start = Protocol.validate_start(envelope.start, options, true)
@@ -114,6 +129,11 @@ function Task.finish(poll_ticket, options)
             return nil, messages.invalid_response
         end
         local message = messages[envelope.code]
+        if envelope.logout_ok == nil and envelope.code ~= "bookshelf_failed"
+                and envelope.code ~= "empty_bookshelf" then
+            message = "查询扫码状态失败：" .. message
+                .. "\n若手机已确认，请在账号安全页面检查本次网页版登录。"
+        end
         if envelope.logout_ok == false then
             message = message .. "\n\n官方会话退出未完成；Kindle 未保存账号凭证，请稍后在账号安全页面检查会话。"
         end

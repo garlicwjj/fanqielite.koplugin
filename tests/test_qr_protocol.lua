@@ -135,4 +135,19 @@ local verification = Protocol.finish(start, {
 })
 assert(verification.kind == "error" and verification.code == "verification_required")
 
+for reason, expected_calls in pairs({ timeout = 2, interrupted = 2, limited = 1,
+        tls = 1, denied = 1, verification_required = 1, headers = 1 }) do
+    local attempts = 0
+    local failure = Protocol.finish(start, {
+        clock = function() return 1001 end,
+        sleep = function() return true end,
+        client = { request = function(_, op)
+            assert(op == "qr_poll")
+            attempts = attempts + 1
+            return nil, "private error", reason
+        end },
+    })
+    assert(failure.code == reason and attempts == expected_calls)
+end
+
 print("QR protocol tests passed")

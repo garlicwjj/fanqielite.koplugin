@@ -72,6 +72,10 @@ local POLICIES = {
 }
 
 local safe_error_codes = {
+    timeout = true, interrupted = true, tls = true, redirect = true,
+    denied = true, limited = true, server = true, status = true,
+    proxy = true, timer = true, oversize = true, empty = true,
+    incomplete = true, headers = true, request_invalid = true,
     network = true,
     invalid_response = true,
     expired = true,
@@ -199,11 +203,11 @@ end
 function Protocol.begin(options)
     local transport = client(options)
     if not transport then return start_error("invalid_response") end
-    local response = transport:request("qr_init", {
+    local response, _, reason = transport:request("qr_init", {
         query = query({ next = Protocol.NEXT }),
         headers = { Referer = Protocol.NEXT },
     })
-    if not response then return start_error("network") end
+    if not response then return start_error(reason or "request_invalid") end
     local payload = decode_json(response.body)
     local data = payload and payload.data
     if payload == nil or payload.message ~= "success" or type(data) ~= "table"
@@ -419,17 +423,28 @@ function Protocol.finish(start, options)
     local transport = client(options)
     local jar = CookieJar.from_header(start.cookie)
     if not transport or not jar then return { kind = "error", code = "invalid_response" } end
-    local confirmed = false
+    local confirmed, retried = false, false
     while now(options) < start.expires_at do
         local headers = request_headers(jar, true)
         local cookie = jar:header()
         if not headers or not cookie then jar:clear(); return { kind = "error", code = "invalid_response" } end
-        local response = transport:request("qr_poll", {
+        local request = {
             query = query({ next = Protocol.NEXT, token = start.token }),
             cookie = cookie,
             headers = headers,
-        })
-        if not response then jar:clear(); return { kind = "error", code = "network" } end
+        }
+        local response, _, reason = transport:request("qr_poll", request)
+        if not response and not retried and (reason == "timeout" or reason == "interrupted")
+                and now(options) + Protocol.POLL_INTERVAL < start.expires_at then
+            retried = true
+            if not pause(options) then jar:clear(); return { kind = "error", code = "timer" } end
+            if now(options) >= start.expires_at then break end
+            response, _, reason = transport:request("qr_poll", request)
+        end
+        if not response then
+            jar:clear()
+            return { kind = "error", code = safe_error_codes[reason] and reason or "request_invalid" }
+        end
         if not merge_response_cookies(jar, response) then
             jar:clear(); return { kind = "error", code = "invalid_response" }
         end
@@ -452,7 +467,7 @@ function Protocol.finish(start, options)
         if status ~= "new" and status ~= "scanned" then
             jar:clear(); return { kind = "error", code = "invalid_response" }
         end
-        if not pause(options) then jar:clear(); return { kind = "error", code = "network" } end
+        if not pause(options) then jar:clear(); return { kind = "error", code = "timer" } end
     end
     if not confirmed then jar:clear(); return { kind = "error", code = "expired" } end
 
