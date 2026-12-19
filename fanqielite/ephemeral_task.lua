@@ -8,7 +8,7 @@ local SUCCESS = "\30FQL1O\31"
 local FAILURE = "\30FQL1E\31"
 local PROMPT = "正在处理一次性书架……（点按取消）"
 
-function EphemeralTask.run(task)
+function EphemeralTask.run(task, polling)
     if type(task) ~= "function" then return nil, "一次性书架子任务无效" end
 
     local called, completed, wire = pcall(
@@ -22,13 +22,16 @@ function EphemeralTask.run(task)
             end
             return SUCCESS .. result
         end,
-        PROMPT,
+        polling == true and "手机确认后自动继续（点按取消）" or PROMPT,
         true)
 
     if not called then
         return nil, "一次性书架子任务异常；本地书架和阅读进度没有改变。"
     end
     if not completed then
+        if polling == true then
+            return nil, "扫码已取消，本地书架未改变。若手机已确认，请在账号安全页面检查会话。"
+        end
         return nil, "操作已取消；本地书架、阅读进度和缓存没有改变。"
     end
     if type(wire) ~= "string" or wire == "" then

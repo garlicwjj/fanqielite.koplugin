@@ -861,7 +861,7 @@ function FanqieLite:show_qr_import_status()
             .. "二维码、Cookie 和 Token 只在内存中短暂使用，不写入设置、缓存或日志；"
             .. "读取结束后会尝试调用官方退出。扫码失败、取消或超时不会改变本地书架。\n\n"
             .. "二维码约 60 秒有效。请用番茄小说 App 扫码并在手机上确认，"
-            .. "确认成功后点按 Kindle 二维码页面继续。是否开始？",
+            .. "Kindle 会自动继续。点按屏幕可取消。是否开始？",
         cancel_text = _("暂不使用"),
         ok_text = _("显示二维码"),
         ok_callback = function() self:start_qr_import() end,
@@ -888,26 +888,19 @@ function FanqieLite:start_qr_import()
         local QRDisplay = require("fanqielite.qrdisplay")
         self.qr_display = self.qr_display or QRDisplay.new()
         local displayed, display_err = self.qr_display:show(
-            start.qr_payload, seconds, function()
-                UIManager:nextTick(function() self:continue_qr_import(run_id) end)
-            end)
+            start.qr_payload, seconds)
         if not displayed then
             self.qr_session:force_clear()
             raise_user_error(display_err)
         end
-    end)
-end
-
-function FanqieLite:continue_qr_import(run_id)
-    local poll_ticket, ticket_err = self.qr_session:poll_ticket(run_id)
-    if not poll_ticket then
-        self.qr_session:force_clear()
-        self:info(ticket_err)
-        return
-    end
-    self:with_network(function()
-        local QrImportTask = require("fanqielite.qr_import_task")
-        local books, result = QrImportTask.finish(poll_ticket)
+        -- Stay in the same Trapper coroutine. Its cancellable prompt repaints
+        -- the QR underneath while the child polls and handles the session.
+        local called, books, result = pcall(QrImportTask.finish, start.poll_ticket)
+        local hidden, hide_err = self.qr_display:hide()
+        if not hidden or not called then
+            self.qr_session:force_clear()
+            raise_user_error(hide_err or "扫码处理意外中断，请重新开始。若手机已确认，请检查账号会话。")
+        end
         if not books then
             self.qr_session:force_clear()
             raise_user_error(result)

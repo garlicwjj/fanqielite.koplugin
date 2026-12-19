@@ -3,7 +3,7 @@ package.path = "./?.lua;./?/init.lua;" .. package.path
 local Library = require("fanqielite.library")
 local Session = require("fanqielite.ephemeral_session")
 
-local shown, dismissed, info_message, home_calls = nil, nil, nil, 0
+local shown, visible, info_message, home_calls = nil, false, nil, 0
 local ConfirmBox = {}
 function ConfirmBox:new(options) return options end
 local Menu = {}
@@ -56,6 +56,7 @@ function QrTask.begin()
     }
 end
 function QrTask.finish(ticket)
+    assert(visible, "polling must start while the QR is visible")
     assert(ticket == "bounded-poll-ticket")
     return {{
         id = "7134567890123456789",
@@ -72,10 +73,14 @@ package.preload["fanqielite.qr_import_task"] = function() return QrTask end
 
 local QRDisplay = {}
 function QRDisplay.new()
-    return { show = function(_, payload, timeout, callback)
+    return { show = function(_, payload, timeout)
         assert(payload:find("reading.snssdk.com", 1, true))
         assert(timeout >= 1 and timeout <= 60)
-        dismissed = callback
+        visible = true
+        return true
+    end, hide = function()
+        assert(visible)
+        visible = false
         return true
     end }
 end
@@ -95,10 +100,7 @@ plugin:show_qr_import_status()
 assert(shown.text:find("不写入设置、缓存或日志", 1, true))
 assert(shown.ok_text == "显示二维码")
 shown.ok_callback()
-assert(type(dismissed) == "function", "QR was not displayed")
-assert(plugin.qr_session:status().state == "qr_pending")
-
-dismissed()
+assert(not visible, "QR must close before the import confirmation")
 assert(shown.text:find("新增 1 本，更新 0 本", 1, true))
 assert(shown.text:find("账号凭证已从插件内存中清除", 1, true))
 assert(plugin.qr_session:status().state == "ready_to_confirm")

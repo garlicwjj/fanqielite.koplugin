@@ -98,7 +98,7 @@ function Task.finish(poll_ticket, options)
             logout_ok = outcome.logout_ok == true,
             progress_found = outcome.progress_found == true,
         })
-    end)
+    end, true)
     if not wire then return nil, task_err end
     local envelope = decode(wire)
     if not exact_fields(envelope, {
