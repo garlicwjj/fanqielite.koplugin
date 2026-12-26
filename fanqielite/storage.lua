@@ -174,6 +174,33 @@ function Storage:book_dir(book_id)
     return safe_book_directory(self, book_id, true)
 end
 
+function Storage:write_cover(book_id, data)
+    if not Identifier.valid(book_id) or not require("fanqielite.cover").valid(data) then return nil end
+    local root = safe_storage_root(self)
+    if not root then return nil end
+    local dir = root .. "/covers"
+    if not mkdir(dir) or ffiUtil.realpath(dir) ~= dir then return nil end
+    local path = dir .. "/" .. book_id .. ".png"
+    local mode = lfs.symlinkattributes(path, "mode")
+    if mode and (mode ~= "file" or ffiUtil.realpath(path) ~= path) then return nil end
+    local tmp = path .. ".tmp"
+    if not SafeTemporary.prepare(tmp, "封面临时文件") then return nil end
+    local f = io.open(tmp, "wb")
+    if not f then return nil end
+    local ok, saved = pcall(function()
+        return f:write(data) and ffiUtil.fsyncOpenedFile(f)
+    end)
+    local closed, success = pcall(f.close, f)
+    if not ok or not saved or not closed or not success then discard(tmp); return nil end
+    local check = io.open(tmp, "rb")
+    if not check then discard(tmp); return nil end
+    local matches = check:read(524289) == data
+    check:close()
+    if not matches or not os.rename(tmp, path) then discard(tmp); return nil end
+    pcall(ffiUtil.fsyncDirectory, dir)
+    return true
+end
+
 function Storage:chapter_path(book_id, item_id)
     if not Identifier.valid(item_id) then return nil, "缓存标识无效" end
     local directory, directory_err = self:book_dir(book_id)

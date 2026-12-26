@@ -201,7 +201,8 @@ assert(shown.item_table[1].text == "联网获取目录并开始阅读",
     "book without a directory does not lead with the safe network action")
 assert(shown.item_table[2].text:find("尚未获取目录", 1, true),
     "pending-directory status did not follow the primary action")
-assert(shown.item_table[3].text:find("清理章节缓存", 1, true),
+assert(shown.item_table[3].text == "联网更新封面")
+assert(shown.item_table[4].text:find("清理章节缓存", 1, true),
     "management actions changed order for a pending book")
 opened_id, opened_index = nil, nil
 deferred_next_tick = true

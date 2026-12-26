@@ -1123,6 +1123,7 @@ function FanqieLite:set_sort(mode)
     if not allowed[mode] then return end
     if self.library.sort == mode then self:show_home(); return end
     self.library.sort = mode
+    self.cover_page = 1
     local saved, save_err = self:save_state()
     if not saved then self:info(save_err); return end
     self:show_home()
@@ -1390,17 +1391,23 @@ function FanqieLite:show_home(force_list)
                 })
             end,
         }
-        if not force_list and not reading and Device.screen and Device.isTouchDevice
-                and Device:isTouchDevice() and Device.screen:getHeight() >= Device.screen:getWidth() then
+        local can_grid = not reading and Device.screen and Device.isTouchDevice
+            and Device:isTouchDevice() and Device.screen:getHeight() >= Device.screen:getWidth()
+        if can_grid and not force_list then
             local ok, grid = pcall(function()
                 return require("fanqielite.covergrid"):new{
                     storage = self.storage, books = books, recent = items[1],
+                    start_page = self.cover_page,
+                    page_changed = function(page) self.cover_page = page end,
                     add = items[2].callback, manage = items[3].callback,
                     list = function() self:show_home(true) end,
                     open = function(id) self:show_book(id) end,
                 }
             end)
             if ok and grid then UIManager:show(grid); return end
+        end
+        if can_grid then
+            items[#items + 1] = { text = _("切换到封面书架"), callback = function() self:show_home() end }
         end
         for _, book in ipairs(books) do items[#items + 1] = shelf_row(self, book) end
     end
@@ -1589,6 +1596,20 @@ function FanqieLite:show_offline_chapters(book_id)
     })
 end
 
+function FanqieLite:update_cover(book_id)
+    self:with_network(function()
+        if not Library.find(self.library, book_id) then return end
+        local data, reason = require("fanqielite.cover").fetch(book_id)
+        if not data then raise_user_error(reason .. "，原有封面未改变。") end
+        if not Library.find(self.library, book_id) then return end
+        local ok, written = pcall(self.storage.write_cover, self.storage, book_id, data)
+        if not ok or not written then
+            raise_user_error("封面未能保存，请检查剩余空间。书架和阅读进度未改变。")
+        end
+        UIManager:nextTick(function() self:show_home() end)
+    end)
+end
+
 function FanqieLite:show_book(book_id)
     local book = Library.find(self.library, book_id)
     if not book then self:info("这本书已不在本地书架中"); return end
@@ -1664,6 +1685,9 @@ function FanqieLite:show_book(book_id)
             end,
         }
     end
+    items[#items + 1] = {
+        text = _("联网更新封面"), callback = function() self:update_cover(book.id) end,
+    }
     items[#items + 1] = {
             text = "清理章节缓存（" .. cache_status .. "）",
             callback = function() self:confirm_clear_cache(book.id) end,

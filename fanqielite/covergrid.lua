@@ -22,16 +22,15 @@ local function thumbnail(storage, id, w, h)
     if not f then return end
     local data = f:read(524289)
     f:close()
-    if not data or #data > 524288 or data:sub(1, 24) ~=
-        "\137PNG\r\n\26\n\0\0\0\13IHDR\0\0\0\225\0\0\1\44" then return end
+    if not require("fanqielite.cover").valid(data) then return end
     return Render:renderImageDataWithMupdf(data, #data, w, h)
 end
 
 function Grid:init()
     self.dimen = Device.screen:getSize()
-    self.page = 1
     self.capacity = #self.books <= 2 and 2 or 4
     self.pages = math.ceil(#self.books / self.capacity)
+    self.page = math.min(self.pages, math.max(1, self.start_page or 1))
     self.images, self.targets = {}, {}
     self.ges_events.ShelfTap = { Gesture:new{ ges = "tap", range = self.dimen } }
     self.ges_events.ShelfSwipe = { Gesture:new{ ges = "swipe", range = self.dimen } }
@@ -57,6 +56,7 @@ function Grid:turn(delta)
     if self.page + delta >= 1 and self.page + delta <= self.pages then
         self:releaseImages()
         self.page = self.page + delta
+        if self.page_changed then self.page_changed(self.page) end
         self.targets = {}
         UI:setDirty(self, "ui")
     end
@@ -112,7 +112,7 @@ function Grid:draw(bb)
     rect(pad,h*.10,w-2*pad,stroke,black)
 
     local rows = self.capacity / 2
-    local cellH = h * (rows == 1 and .66 or .70) / rows
+    local cellH = h * (rows == 1 and .66 or .64) / rows
     local cellW = (w - pad) / 2
     local coverH = floor(math.min(cellH - h*.096, (cellW - pad)*4/3))
     local coverW = floor(coverH * .75)
@@ -147,7 +147,7 @@ function Grid:draw(bb)
         local base = y+coverH
         label(book.title,cx-cellW*.46,base+h*.026,cellW*.92,17,true,black,"center")
         local n = #book.chapters
-        local progress = n > 0 and (book.last_opened_at or 0) > 0
+        local progress = n > 0 and ((book.last_opened_at or 0) > 0 or book.imported_progress ~= nil)
         local status = n == 0 and "待获取目录" or (progress and (book.current_index.." / "..n.." 章") or "未读")
         label(status,cx-cellW*.46,base+h*.054,cellW*.92,14,false,gray,"center")
         rect(x,base+h*.076,coverW,stroke*2,BB.COLOR_GRAY_D)
@@ -155,22 +155,23 @@ function Grid:draw(bb)
         hit(cx-cellW/2,top,cellW,cellH,function() self.open(book.id) end)
     end
     if self.pages > 1 then
-        label(self.page.."  /  "..self.pages,0,h*.845,w,14,false,gray,"center")
+        label(self.page.."  /  "..self.pages,0,h*.781,w,14,false,gray,"center")
         if self.page > 1 then
-            label("上一页",pad,h*.845,w*.3,15,false)
-            hit(0,h*.815,w*.4,h*.06,nil,-1)
+            label("上一页",pad,h*.781,w*.3,15,false)
+            hit(0,h*.755,w*.4,h*.052,nil,-1)
         end
         if self.page < self.pages then
-            label("下一页",w*.7-pad,h*.845,w*.3,15,false,black,"right")
-            hit(w*.6,h*.815,w*.4,h*.06,nil,1)
+            label("下一页",w*.7-pad,h*.781,w*.3,15,false,black,"right")
+            hit(w*.6,h*.755,w*.4,h*.052,nil,1)
         end
-    else
-        label("添加书籍",pad,h*.826,w*.42,16,false,black,"center")
-        label("查找与管理",w*.525,h*.826,w*.42,16,false,black,"center")
-        rect(w/2,h*.81,stroke,h*.032,BB.COLOR_GRAY_B)
-        hit(0,h*.78,w/2,h*.096,self.add)
-        hit(w/2,h*.78,w/2,h*.096,self.manage)
     end
+    local mid = self.pages > 1 and .843 or .826
+    local edge = self.pages > 1 and .807 or .78
+    label("添加书籍",pad,h*mid,w*.42,16,false,black,"center")
+    label("查找与管理",w*.525,h*mid,w*.42,16,false,black,"center")
+    rect(w/2,h*(mid-.016),stroke,h*.032,BB.COLOR_GRAY_B)
+    hit(0,h*edge,w/2,h*(.88-edge),self.add)
+    hit(w/2,h*edge,w/2,h*(.88-edge),self.manage)
     local recent = self.recent
     rect(pad,h*.887,w-2*pad,h*.078,black)
     label(recent.text,pad*1.4,h*.926,w*.60,17,true,white)

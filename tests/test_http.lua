@@ -15,7 +15,8 @@ package.preload["ssl.https"] = function()
         return function()
             local connection = {}
             function connection:connect(host, port)
-                assert(host == "fanqienovel.com" and port == 443, "unexpected TLS destination")
+                assert((host == "fanqienovel.com" or host == "p3-novel-sign.byteimg.com")
+                    and port == 443, "unexpected TLS destination")
                 return 1
             end
             function connection:getpeercertificate()
@@ -37,7 +38,7 @@ end
 package.preload["socket.http"] = function()
     http_stub.request = function(request)
         local connection = request.create()
-        local connected, connect_err = connection:connect("fanqienovel.com", 443)
+        local connected, connect_err = connection:connect(request.url:match("^https://([^/]+)"), 443)
         if not connected then return nil, connect_err end
         return handler(request)
     end
@@ -299,4 +300,24 @@ assert(not reset_err:find(timeout_canary, 1, true) and timeout_tostring_calls ==
 timeout_mode = "normal"
 timeout_error_value = "unsafe timeout framework error"
 
+local cover = "https://p3-novel-sign.byteimg.com/novel-pic/abc~tplv-resize:225:300.image?x-expires=123"
+assert(not Http.get(cover))
+assert(not Http.thumbnail(cover:gsub("byteimg.com","byteimg.com.evil.test")))
+assert(not Http.thumbnail(cover .. "&token=private"))
+assert(not Http.thumbnail(cover:gsub("225:300","900:1200")))
+handler = function(request)
+    assert(request.url == cover and request.redirect == false)
+    assert(request.headers.Accept == "image/png" and not request.headers.Cookie)
+    assert(request.sink("test"))
+    return 1, 200, {}
+end
+certificate_names = { "fanqienovel.com" }
+assert(not Http.thumbnail(cover), "CDN must not accept the website certificate")
+certificate_names = { "*.byteimg.com" }
+assert(Http.thumbnail(cover) == "test")
+handler = function(request)
+    request.sink(string.rep("x",524289))
+    return 1,200,{}
+end
+assert(not Http.thumbnail(cover))
 print("http tests passed")

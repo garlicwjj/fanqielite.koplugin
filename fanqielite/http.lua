@@ -79,10 +79,7 @@ local function has_header(headers, expected)
     return false
 end
 
-function Http.get(url, accept)
-    if type(url) ~= "string" or not url:match("^https://fanqienovel%.com/") then
-        return nil, "已拒绝访问非番茄官方 HTTPS 地址；本地数据未改变"
-    end
+local function request(url, accept, limit)
     if http.PROXY then
         return nil, "检测到 HTTP 代理，已为安全起见停止请求；本地数据未改变"
     end
@@ -92,7 +89,7 @@ function Http.get(url, accept)
         if chunk then
             if os.time() - started_at > TOTAL_TIMEOUT then return nil, "sink timeout" end
             size = size + #chunk
-            if size > MAX_BYTES then return nil, "response too large" end
+            if size > limit then return nil, "response too large" end
             chunks[#chunks + 1] = chunk
         end
         return 1
@@ -113,6 +110,7 @@ function Http.get(url, accept)
             sink = sink,
         })
     if not restore_timeout() then return nil, TIMEOUT_RESET_ERROR end
+    if size > limit then return nil, request_error("response too large") end
     if not called then return nil, request_error(ok) end
     if not ok then return nil, request_error(code or status) end
     local numeric_code = (type(code) == "string" or type(code) == "number") and tonumber(code) or nil
@@ -133,6 +131,24 @@ function Http.get(url, accept)
         return nil, "官方响应传输不完整，已拒绝解析；本地数据未改变", "retryable"
     end
     return table.concat(chunks), headers
+end
+
+function Http.get(url, accept)
+    if type(url) ~= "string" or not url:match("^https://fanqienovel%.com/") then
+        return nil, "已拒绝访问非番茄官方 HTTPS 地址；本地数据未改变"
+    end
+    return request(url, accept, MAX_BYTES)
+end
+
+-- Separate from normal GET: only a fresh, fixed-size public thumbnail.
+function Http.thumbnail(url)
+    if not require("fanqielite.safeurl").https(url, 2048) then return nil end
+    local path = url:match("^([^?]+)")
+    if not path:match("^https://p%d%d?%-novel%-sign%.byteimg%.com/novel%-pic/[%w_%-]+~tplv%-resize:225:300%.image$") then
+        return nil
+    end
+    local bytes = request(url, "image/png", 524288)
+    if bytes and #bytes <= 524288 then return bytes end
 end
 
 return Http

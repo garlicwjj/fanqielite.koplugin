@@ -661,4 +661,31 @@ assert(directory_sync_calls == directory_sync_before + 1,
     "cache directory sync was not attempted after rename")
 assert(error_tostring_calls == 0, "directory sync error invoked __tostring")
 
+local id = "7633875868615461950"
+local dir = "/safe-data/fanqielite/covers"
+local png = "\137PNG\r\n\26\n\0\0\0\13IHDR\0\0\0\225\0\0\1\44" .. string.rep("x",30)
+    .. "\0\0\0\0IEND\174\66\96\130"
+local path = dir .. "/" .. id .. ".png"
+local renamed = false
+io.open = function(name)
+    assert(name == path .. ".tmp")
+    return { write=function(_,data) return data == png end, read=function() return png end,
+        close=function() return true end }
+end
+os.rename = function(from,to)
+    assert(from == path .. ".tmp" and to == path)
+    renamed = true
+    return true
+end
+os.remove = function(name) assert(name == path .. ".tmp"); return true end
+assert(not storage:write_cover("../bad", png))
+assert(not storage:write_cover(id, png:sub(1,-2)))
+realpaths[dir] = "/outside"
+assert(not storage:write_cover(id, png))
+realpaths[dir] = nil
+sync_ok = false
+assert(not storage:write_cover(id, png) and not renamed)
+sync_ok = true
+assert(storage:write_cover(id, png) and renamed)
+io.open, os.rename, os.remove = original_open, original_rename, original_remove
 print("storage tests passed")

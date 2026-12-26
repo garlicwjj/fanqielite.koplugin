@@ -35,12 +35,13 @@ end, blitFrom=function() end}
 local Grid = require("fanqielite.covergrid")
 local original_open = io.open
 local png = string.char(137).."PNG\r\n\26\n"..string.char(0,0,0,13).."IHDR"..string.char(0,0,0,225,0,0,1,44)
+    ..string.rep("x",30).."\0\0\0\0IEND\174\66\96\130"
 io.open = function(path)
     assert(path:match("^/test/fanqielite/covers/%d+%.png$"))
     if path:find("2.png",1,true) then return nil end
     return { read=function() return png end,close=function() end }
 end
-local function make(count)
+local function make(count, page)
     local books = {}
     for i=1,count do
         books[i]={id=tostring(1000000000+i),title="书"..i,author="作者",
@@ -50,6 +51,8 @@ local function make(count)
         recent={text="继续阅读",mandatory="第 1 章",callback=function() taps.resume=true end},
         open=function(id) taps.book=id end,list=function() taps.list=true end,
         add=function() taps.add=true end, manage=function() taps.manage=true end}, {__index=Grid})
+    g.start_page = page
+    g.page_changed = function(p) taps.page=p end
     g:init()
     g:paintTo(bb)
     return g
@@ -70,8 +73,15 @@ width,height=600,800
 grid=make(5)
 grid:onShelfSwipe(nil,{direction="west"})
 grid:paintTo(bb)
-assert(grid.page==2 and labels["书5"])
+assert(grid.page==2 and taps.page==2 and labels["书5"])
 tap(grid,.25,.2)
 assert(taps.book=="1000000005" and freed==images)
+taps.add, taps.manage = false, false
+tap(make(7,2),.27,.84)
+tap(make(7,2),.73,.84)
+assert(taps.add and taps.manage)
+local smaller = make(3,2)
+assert(smaller.page == 1)
+smaller:onClose()
 io.open=original_open
 print("cover grid tests passed")
