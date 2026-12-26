@@ -50,6 +50,7 @@ fanqielite.koplugin/docs/bookshelf-format.md
 fanqielite.koplugin/docs/compatibility-matrix.md
 fanqielite.koplugin/fanqielite/
 fanqielite.koplugin/fanqielite/export.lua
+fanqielite.koplugin/fanqielite/covergrid.lua
 fanqielite.koplugin/fanqielite/ephemeral_session.lua
 fanqielite.koplugin/fanqielite/ephemeral_task.lua
 fanqielite.koplugin/fanqielite/ephemeral_http.lua
@@ -86,7 +87,7 @@ test -s "$plugin_root/INSTALL.md"
 test "$(sed -n 's/^commit=//p' "$plugin_root/BUILD-INFO.txt")" = "$(git -C "$repo_root" rev-parse HEAD)"
 grep -Eq '^worktree=(clean|dirty)$' "$plugin_root/BUILD-INFO.txt"
 grep -Fqx 'status=candidate-test-not-release' "$plugin_root/BUILD-INFO.txt"
-grep -Fqx 'version=0.2.0-beta.2-dev' "$plugin_root/BUILD-INFO.txt"
+grep -Fqx 'version=0.2.0-beta.2-cover' "$plugin_root/BUILD-INFO.txt"
 test -s "$plugin_root/docs/bookshelf-format.md"
 test -s "$plugin_root/docs/BROWSER_EXPORT_PILOT_2026-09-08.md"
 test -s "$plugin_root/docs/COMPATIBILITY_PILOT_2026-09-03.md"

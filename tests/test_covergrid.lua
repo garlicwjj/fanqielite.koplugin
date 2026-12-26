@@ -1,0 +1,77 @@
+local width, height = 1072, 1448
+local images, freed, taps = 0, 0, {}
+local function stub(name, module) package.loaded[name] = module end
+stub("ui/widget/container/inputcontainer", { extend = function(_, t) return t end })
+stub("ui/gesturerange", { new = function(_, spec) return spec end })
+stub("ui/font", { getFace = function(_, _, size) return size end })
+stub("device", { hasKeys = function() return false end,
+    screen = { getSize = function() return { w=width, h=height } end } })
+stub("ffi/util", { realpath = function(path) return path end })
+stub("libs/libkoreader-lfs", { attributes = function() return "file" end })
+stub("ffi/blitbuffer", {COLOR_BLACK=0,COLOR_WHITE=255,COLOR_GRAY_4=68,
+    COLOR_GRAY_B=187,COLOR_GRAY_D=221,COLOR_GRAY_E=238,COLOR_GRAY_2=34})
+stub("ui/uimanager", { setDirty = function() end,
+    close = function(_, widget) widget:onCloseWidget() end,
+    nextTick = function() error("unexpected rendering failure") end })
+local labels = {}
+stub("ui/widget/textwidget", { new = function(_, t)
+    return {
+        getSize = function() return {w=t.max_width,h=t.face*2} end,
+        paintTo = function(_, _, x,y)
+            assert(x>=0 and x+t.max_width<=width and y>=0 and y+t.face*2<=height)
+            labels[t.text] = true
+        end,
+        free = function() end,
+    }
+end })
+stub("ui/renderimage", { renderImageDataWithMupdf = function(_, data, size, w, h)
+    assert(size == #data and w>0 and h>0)
+    images = images + 1
+    return {free=function() freed=freed+1 end}
+end })
+local bb = {paintRect=function(_, x,y,w,h)
+    assert(x>=0 and y>=0 and w>=0 and h>=0 and x+w<=width and y+h<=height)
+end, blitFrom=function() end}
+local Grid = require("fanqielite.covergrid")
+local original_open = io.open
+local png = string.char(137).."PNG\r\n\26\n"..string.char(0,0,0,13).."IHDR"..string.char(0,0,0,225,0,0,1,44)
+io.open = function(path)
+    assert(path:match("^/test/fanqielite/covers/%d+%.png$"))
+    if path:find("2.png",1,true) then return nil end
+    return { read=function() return png end,close=function() end }
+end
+local function make(count)
+    local books = {}
+    for i=1,count do
+        books[i]={id=tostring(1000000000+i),title="书"..i,author="作者",
+            chapters={{},{}},current_index=1,last_opened_at=1}
+    end
+    local g = setmetatable({books=books,storage={parent="/test"},key_events={},ges_events={},
+        recent={text="继续阅读",mandatory="第 1 章",callback=function() taps.resume=true end},
+        open=function(id) taps.book=id end,list=function() taps.list=true end,
+        add=function() taps.add=true end, manage=function() taps.manage=true end}, {__index=Grid})
+    g:init()
+    g:paintTo(bb)
+    return g
+end
+local function tap(g,x,y) g:onShelfTap(nil,{pos={x=width*x,y=height*y}}) end
+local grid=make(2)
+assert(images==1 and labels["书2"] and labels["FANQIE   /   02"])
+grid:paintTo(bb)
+assert(images==1)
+tap(grid,.75,.40)
+assert(taps.book=="1000000002" and freed==1)
+tap(make(1),.5,.92)
+tap(make(2),.7,.05)
+tap(make(2),.25,.82)
+tap(make(2),.75,.82)
+assert(taps.resume and taps.list and taps.add and taps.manage)
+width,height=600,800
+grid=make(5)
+grid:onShelfSwipe(nil,{direction="west"})
+grid:paintTo(bb)
+assert(grid.page==2 and labels["书5"])
+tap(grid,.25,.2)
+assert(taps.book=="1000000005" and freed==images)
+io.open=original_open
+print("cover grid tests passed")

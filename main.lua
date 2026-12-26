@@ -29,7 +29,7 @@ local Storage = require("fanqielite.storage")
 
 local FanqieLite = WidgetContainer:extend{
     name = "fanqielite",
-    plugin_version = "0.2.0-beta.2-dev",
+    plugin_version = "0.2.0-beta.2-cover",
     is_doc_only = false,
 }
 
@@ -1330,7 +1330,7 @@ function FanqieLite:show_shelf_actions(title, actions)
     UIManager:show(Menu:new{ title = title, item_table = actions, is_borderless = true })
 end
 
-function FanqieLite:show_home()
+function FanqieLite:show_home(force_list)
     local sort_names = { recent = "最近阅读", title = "书名", added = "最近添加" }
     local sort_name = sort_names[self.library.sort] or sort_names.recent
     local count = #self.library.books
@@ -1390,6 +1390,18 @@ function FanqieLite:show_home()
                 })
             end,
         }
+        if not force_list and not reading and Device.screen and Device.isTouchDevice
+                and Device:isTouchDevice() and Device.screen:getHeight() >= Device.screen:getWidth() then
+            local ok, grid = pcall(function()
+                return require("fanqielite.covergrid"):new{
+                    storage = self.storage, books = books, recent = items[1],
+                    add = items[2].callback, manage = items[3].callback,
+                    list = function() self:show_home(true) end,
+                    open = function(id) self:show_book(id) end,
+                }
+            end)
+            if ok and grid then UIManager:show(grid); return end
+        end
         for _, book in ipairs(books) do items[#items + 1] = shelf_row(self, book) end
     end
     UIManager:show(Menu:new{
