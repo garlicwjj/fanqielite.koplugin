@@ -19,6 +19,8 @@ local COMMON_QUERY = {
     sdk_version = Protocol.SDK_VERSION,
 }
 
+local SHELF_FIELDS = { "aid", "iid", "version_code", "update_version_code" }
+
 local POLICIES = {
     qr_init = {
         method = "GET",
@@ -40,6 +42,8 @@ local POLICIES = {
     shelf = {
         method = "GET",
         path = "/reading/bookapi/bookshelf/info/v:version/",
+        query_fields = SHELF_FIELDS,
+        required_query_fields = SHELF_FIELDS,
         allow_cookie = true,
         request_headers = { "Referer" },
         response_headers = { "Set-Cookie" },
@@ -115,9 +119,9 @@ local function now(options)
     return value and value == value and math.floor(value) or 0
 end
 
-local function pause(options)
+local function pause(options, seconds)
     local sleeper = type(options) == "table" and options.sleep or socket.sleep
-    return pcall(sleeper, Protocol.POLL_INTERVAL)
+    return pcall(sleeper, seconds or Protocol.POLL_INTERVAL)
 end
 
 local function client(options)
@@ -396,7 +400,10 @@ local function authenticated_request(transport, operation, jar, input, options)
 end
 
 local function fetch_books(transport, jar, options)
-    local shelf_response, shelf_err = authenticated_request(transport, "shelf", jar, nil, options)
+    -- The web bookshelf uses a different application ID from Passport QR login.
+    local shelf_response, shelf_err = authenticated_request(transport, "shelf", jar, {
+        query = { aid = "1967", iid = "0", version_code = "57700", update_version_code = "57700" },
+    }, options)
     if not shelf_response then return nil, shelf_err end
     local shelf = decode_json(shelf_response.body)
     if not shelf then return nil, "shelf_json" end
@@ -471,6 +478,8 @@ function Protocol.finish(start, options)
     local jar = CookieJar.from_header(start.cookie)
     if not transport or not jar then return { kind = "error", code = "invalid_response" } end
     local confirmed, retried = false, false
+    -- Share the DNS retry budget across all polls for this QR code.
+    local dns_delay = 1
     while now(options) < start.expires_at do
         local headers = request_headers(jar, true)
         local cookie = jar:header()
@@ -481,11 +490,22 @@ function Protocol.finish(start, options)
             headers = headers,
         }
         local response, _, reason = transport:request("qr_poll", request)
-        if not response and not retried and (reason == "timeout" or reason == "interrupted")
-                and now(options) + Protocol.POLL_INTERVAL < start.expires_at then
-            retried = true
-            if not pause(options) then jar:clear(); return { kind = "error", code = "timer" } end
-            if now(options) >= start.expires_at then break end
+        while not response do
+            local delay
+            if reason == "dns" and dns_delay <= 4 then
+                delay = dns_delay
+                dns_delay = dns_delay * 2
+            elseif not retried and (reason == "timeout" or reason == "interrupted") then
+                retried = true
+                delay = Protocol.POLL_INTERVAL
+            else
+                break
+            end
+            if now(options) + delay >= start.expires_at then break end
+            if not pause(options, delay) then jar:clear(); return { kind = "error", code = "timer" } end
+            if now(options) >= start.expires_at then
+                jar:clear(); return { kind = "error", code = "expired" }
+            end
             response, _, reason = transport:request("qr_poll", request)
         end
         if not response then

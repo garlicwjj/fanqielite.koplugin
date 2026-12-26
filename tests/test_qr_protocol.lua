@@ -46,6 +46,7 @@ end
 function client:request(operation, input)
     calls[#calls + 1] = { operation = operation, input = input }
     if operation == "qr_init" then
+        assert(input.query.aid == "2503" and input.query.iid == nil)
         return response({ message = "success", data = {
             error_code = 0,
             expire_time = 1060,
@@ -67,6 +68,9 @@ function client:request(operation, input)
         return response({ message = "success", data = { error_code = 0, status = "confirmed" } },
             "sessionid=session-value; Path=/; HttpOnly")
     elseif operation == "shelf" then
+        local q = assert(input.query, "missing web bookshelf parameters")
+        assert(q.aid == "1967" and q.iid == "0" and q.version_code == "57700"
+            and q.update_version_code == "57700" and not q.token and not q.sdk_version)
         assert(input.cookie:find("sessionid=session%-value"), "authenticated Cookie missing")
         return response({ code = 0, data = { book_shelf_info = {
             { book_id = "7134567890123456789", book_type = 0 },
@@ -135,7 +139,32 @@ local verification = Protocol.finish(start, {
 })
 assert(verification.kind == "error" and verification.code == "verification_required")
 
-for reason, expected_calls in pairs({ timeout = 2, interrupted = 2, limited = 1,
+local delays, queries = {}, 0
+local recovered = Protocol.finish(start, {
+    clock = options.clock,
+    sleep = function(seconds) table.insert(delays, seconds) end,
+    client = { request = function(_, op, input)
+        if op == "qr_poll" then
+            queries = queries + 1
+            if queries <= 3 then return nil, "private", "dns" end
+        end
+        return client:request(op, input)
+    end },
+})
+assert(recovered.kind == "success" and table.concat(delays, ",") == "1,2,4")
+
+local late, requests = 1058, 0
+local expired = Protocol.finish(start, {
+    clock = function() return late end,
+    sleep = function() late = 1060 end,
+    client = { request = function()
+        requests = requests + 1
+        return nil, "private", "dns"
+    end },
+})
+assert(expired.code == "expired" and requests == 1)
+
+for reason, expected_calls in pairs({ dns = 4, timeout = 2, interrupted = 2, limited = 1,
         tls = 1, denied = 1, verification_required = 1, headers = 1 }) do
     local attempts = 0
     local failure = Protocol.finish(start, {
