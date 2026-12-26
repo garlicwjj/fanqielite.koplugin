@@ -466,7 +466,10 @@ local function logout(transport, jar)
         headers = headers,
     })
     jar:clear()
-    return response ~= nil
+    -- HTTP success alone does not confirm that Passport ended the session.
+    local result = response and decode_json(response.body)
+    return result ~= nil and result.message == "success"
+        and type(result.data) == "table" and tonumber(result.data.error_code) == 0
 end
 
 function Protocol.finish(start, options)

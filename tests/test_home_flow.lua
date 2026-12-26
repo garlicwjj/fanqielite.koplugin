@@ -111,6 +111,7 @@ assert(shown.text:find("不写入设置、缓存或日志", 1, true),
     "QR confirmation did not explain credential handling")
 assert(shown.text:find("不会向账号写入阅读进度", 1, true),
     "QR confirmation did not explain the read-only account boundary")
+assert(shown.text:find("导入书架不会解锁正文", 1, true))
 assert(shown.text:find("扫码失败、取消或超时不会改变本地书架", 1, true),
     "QR confirmation did not explain local bookshelf safety")
 assert(shown.ok_text == "显示二维码", "QR confirmation did not require an explicit start")
@@ -195,13 +196,14 @@ assert(shown.item_table[6].text == "查找本地书架（不联网）",
     "non-empty bookshelf did not expose local-only lookup")
 assert(shown.item_table[7].text == "扫码导入我的番茄书架（实验性）",
     "QR import must be accessible before a long list of books")
-assert(shown.item_table[8].text == "A 未读书  [未开始 · 共 1 章]",
+assert(shown.item_table[8].text == "设置与数据", "settings buried below books")
+assert(shown.item_table[9].text == "A 未读书  [未开始 · 共 1 章]",
     "unread bookshelf row looked like an existing reading position")
-assert(shown.item_table[9].text:find("[2/3]", 1, true),
+assert(shown.item_table[10].text:find("[2/3]", 1, true),
     "read bookshelf row lost its current chapter progress")
-shown.item_table[8].callback()
+shown.item_table[9].callback()
 assert(selected_id == unread_id, "book row no longer opens its details")
-assert(shown.item_table[10].text == "从文件导入书架", "visible file import missing below books")
+assert(shown.item_table[11].text == "从文件导入书架", "visible file import missing below books")
 
 local sort_item = shown.item_table[4]
 sort_item.callback()
@@ -278,7 +280,7 @@ assert(shown and shown.title == "设置与数据", "settings menu did not open")
 local expected_settings = {
     "从文件导入书架", "导出本地书架", "缓存管理说明",
     "清理全部章节缓存", "可选手势快捷操作", "隐私与使用边界", "完全卸载与安全回退",
-    "返回我的本地书架",
+    "版本与问题反馈", "返回我的本地书架",
 }
 for index, expected in ipairs(expected_settings) do
     assert(shown.item_table[index] and shown.item_table[index].text == expected,
@@ -319,6 +321,9 @@ assert(info_message:find("本地书架、目录和阅读进度", 1, true),
 local returned_to_shelf = false
 plugin.show_home = function() returned_to_shelf = true end
 shown.item_table[8].callback()
+assert(info_message:find(plugin.plugin_version, 1, true))
+assert(info_message:find("不要上传二维码", 1, true))
+shown.item_table[9].callback()
 assert(returned_to_shelf, "settings did not provide a visible return to the bookshelf")
 
 local cache_counts = { [unread_id] = 2, [recent_id] = 3 }

@@ -29,6 +29,7 @@ local Storage = require("fanqielite.storage")
 
 local FanqieLite = WidgetContainer:extend{
     name = "fanqielite",
+    plugin_version = "0.2.0-beta.1",
     is_doc_only = false,
 }
 
@@ -857,7 +858,7 @@ function FanqieLite:show_qr_import_status()
     UIManager:show(ConfirmBox:new{
         text = "一次性扫码导入（实验性）\n\n"
             .. "本次授权只用于读取你在番茄官网的书架，并导入书名、作者、封面和官网提供的最近章节。"
-            .. "不会向账号写入阅读进度，也不会下载整本书。\n\n"
+            .. "不会向账号写入阅读进度。只可阅读官网公开章节，导入书架不会解锁正文。\n\n"
             .. "二维码、Cookie 和 Token 只在内存中短暂使用，不写入设置、缓存或日志；"
             .. "读取结束后会尝试调用官方退出。扫码失败、取消或超时不会改变本地书架。\n\n"
             .. "用番茄小说 App 扫码，在手机上确认后等待书架预览。"
@@ -1101,6 +1102,15 @@ function FanqieLite:show_settings()
             end,
         },
         {
+            text = _("版本与问题反馈"),
+            callback = function()
+                self:info("Fanqie Lite " .. self.plugin_version .. "（测试版）\n\n"
+                    .. "遇到问题？请在 GitHub 项目 garlicwjj/fanqielite.koplugin 的 Issues 中提供：\n"
+                    .. "设备型号、KOReader 版本、插件版本、操作步骤和错误码。\n\n"
+                    .. "不要上传二维码、账号信息、设置文件、日志或小说正文。插件不会自动发送反馈。")
+            end,
+        },
+        {
             text = _("返回我的本地书架"),
             callback = function() self:show_home() end,
         },
@@ -1301,6 +1311,7 @@ end
 
 function FanqieLite:show_home()
     local sort_names = { recent = "最近阅读", title = "书名", added = "最近添加" }
+    local settings = { text = _("设置与数据"), callback = function() self:show_settings() end }
     local onboarding = {
         { text = _("搜索或添加一本书（推荐）"), callback = function() self:prompt_book() end },
         {
@@ -1358,6 +1369,7 @@ function FanqieLite:show_home()
             callback = function() self:prompt_local_search() end,
         }
         items[#items + 1] = onboarding[3]
+        items[#items + 1] = settings
         for _, book in ipairs(Library.sorted(self.library)) do
             local book_id = book.id
             local author = book.author ~= "" and (" · " .. book.author) or ""
@@ -1369,12 +1381,8 @@ function FanqieLite:show_home()
         items[#items + 1] = onboarding[2]
     else
         for _, item in ipairs(onboarding) do items[#items + 1] = item end
-        items[#items + 1] = {
-            text = _("书架还是空的，请从上面选择一种添加方式"),
-            callback = function() end,
-        }
+        items[#items + 1] = settings
     end
-    items[#items + 1] = { text = _("设置与数据"), callback = function() self:show_settings() end }
     UIManager:show(Menu:new{ title = _("我的本地书架"), item_table = items, is_borderless = true })
 end
 

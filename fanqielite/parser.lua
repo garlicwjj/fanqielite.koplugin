@@ -139,11 +139,10 @@ function Parser.extract_initial_state(html)
     if #html > MAX_PAGE_BYTES then
         return nil, "官方页面超过 2 MB 安全限制，已拒绝解析；本地数据未改变"
     end
-    local marker = "window.__INITIAL_STATE__="
-    local marker_start = html:find(marker, 1, true)
+    local marker_start, marker_end = html:find("%f[%w_$]window%.__INITIAL_STATE__%s*=%s*")
     if not marker_start then return nil, "页面缺少 INITIAL_STATE" end
-    local start_at = html:find("{", marker_start + #marker, true)
-    if not start_at then return nil, "页面状态不是 JSON 对象" end
+    local start_at = marker_end + 1
+    if html:sub(start_at, start_at) ~= "{" then return nil, "页面状态不是 JSON 对象" end
     local depth, quoted, escaped = 0, false, false
     for index = start_at, #html do
         local char = html:sub(index, index)

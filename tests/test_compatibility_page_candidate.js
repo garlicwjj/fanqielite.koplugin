@@ -22,6 +22,9 @@ function html(overrides = {}) {
     return `<html><script>window.__INITIAL_STATE__=${state};</script><p>${CANARY}</p></html>`;
 }
 
+assert.strictEqual(pageCandidate.initialStateJson("window.__INITIAL_STATE__ \n = \t {}"), "{}");
+assert.throws(() => pageCandidate.initialStateJson("window.__INITIAL_STATE__=null; other={}"));
+assert.throws(() => pageCandidate.initialStateJson("otherwindow.__INITIAL_STATE__={}"));
 const ongoingMale = pageCandidate.buildCandidate(html(), {
     observedAt: "2026-09-26",
     chapterCount: 275,

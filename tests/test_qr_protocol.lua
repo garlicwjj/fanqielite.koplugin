@@ -206,4 +206,21 @@ for _, mode in ipairs({ "timeout", "limited", "invalid", "exception", "missing" 
     end
 end
 
+for _, rejected in ipairs({
+    { body = "" }, { body = "<html>unexpected</html>" },
+    response({ message = "error", data = { error_code = 0 } }),
+    response({ message = "success", data = { error_code = 1 } }),
+    response({ message = "success" }),
+}) do
+    local result = Protocol.finish(start, {
+        clock = options.clock, sleep = options.sleep,
+        client = { request = function(_, operation, input)
+            if operation == "logout" then return rejected end
+            return client:request(operation, input)
+        end },
+    })
+    assert(result.kind == "success" and result.logout_ok == false,
+        "unconfirmed logout must warn without discarding validated books")
+end
+
 print("QR protocol tests passed")

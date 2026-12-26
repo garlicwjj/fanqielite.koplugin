@@ -2,7 +2,7 @@
 
 [![Lua 5.1 checks](https://github.com/garlicwjj/fanqielite.koplugin/actions/workflows/lua51.yml/badge.svg)](https://github.com/garlicwjj/fanqielite.koplugin/actions/workflows/lua51.yml)
 
-一个面向 KOReader 的番茄小说实验性插件。第一版只使用番茄小说官方网页，读取网页明确公开展示的章节。
+**0.2.0-beta.1 · 测试版**。在 KOReader 管理本地书架、阅读番茄官网公开章节，也可以扫码导入书目。扫码不会解锁正文，手机 App 能读的章节不一定能在 Kindle 上读。
 
 ## 第一次阅读
 
@@ -12,7 +12,7 @@
 - **已有番茄书架**：选“扫码导入我的番茄书架（实验性）”，用番茄小说 App 扫码并在手机上确认。等 Kindle 显示新增和更新数量，再点“导入”。这是一次性导入，不会持续同步。
 - **开始阅读**：点选导入的新书，选择“联网获取目录并开始阅读”。只支持官网公开章节，App 内解锁的内容不一定能在网页阅读。
 
-## 0.1.0 范围
+## 可用功能
 
 - 输入纯数字书籍 ID，或 `https://fanqienovel.com/page/<书籍ID>` 格式的官方详情页链接；不会接受伪装域名、章节链接或任意 `bookId=` 文本。
 - 开发分支可按书名或作者名查询番茄官网当前公开搜索接口，并从前 10 条结果加入书架；无匹配结果和结果列表均可直接重新输入或改贴官网链接。若官网要求浏览器滑块验证，会安全失败并提示改用官网链接。
@@ -50,6 +50,10 @@
 - 第一版仅为个人研究和互操作性验证，请尊重平台规则与作品版权。
 
 ## 验证状态
+
+PW3 真机已成功扫码导入并显示账号书籍。一次桌面抽查中，10 本书的首章解析成功，另外 20 个中段与末尾样本均需解锁。这不是全书可读率或跨设备兼容承诺。详见[验收记录](https://github.com/garlicwjj/fanqielite.koplugin/blob/codex/stable-candidate/docs/RELEASE_READINESS.md)。
+
+遇到问题？请在“设置与数据 → 版本与问题反馈”查看版本，通过 [GitHub Issues](https://github.com/garlicwjj/fanqielite.koplugin/issues/new/choose) 提供机型、KOReader 版本、插件版本、操作步骤和错误码。请勿上传二维码、账号信息、书架、日志或正文。
 
 - 已按 KOReader 2026.03 的本地代码核对插件接口，并通过 Lua 5.1 语法和核心解析测试。
 - 2026-08-13 已用番茄官方书籍页、目录接口、公开章节页和登录墙页面完成只读烟雾测试。

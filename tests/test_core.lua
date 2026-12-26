@@ -44,6 +44,9 @@ equal(json, [[{"text":"a}\\\"b","nested":{"ok":true}}]], "balanced JSON")
 
 local page_tostring_calls = 0
 local page_canary = "FANQIELITE_INITIAL_STATE_CANARY_31bf"
+equal(Parser.extract_initial_state("<script>window.__INITIAL_STATE__ \n = \t {};</script>"), "{}")
+assert(not Parser.extract_initial_state("window.__INITIAL_STATE__=null; other={}"))
+assert(not Parser.extract_initial_state("otherwindow.__INITIAL_STATE__={}"))
 local unsafe_page = setmetatable({}, { __tostring = function()
     page_tostring_calls = page_tostring_calls + 1
     return "window.__INITIAL_STATE__={\"secret\":\"" .. page_canary .. "\"}"

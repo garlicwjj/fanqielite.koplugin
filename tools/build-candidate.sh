@@ -37,8 +37,10 @@ done
 for document in bookshelf-format.md BROWSER_EXPORT_PILOT_2026-09-08.md compatibility-matrix.md COMPATIBILITY_PILOT_2026-09-03.md EPHEMERAL_HTTP_AUDIT.md EXPERIMENTAL_COMPLETION_AUDIT.md QR_THREAT_MODEL.md QUALITY_PLAN.md SUBPROCESS_SECURITY_AUDIT.md TLS_SECURITY_AUDIT.md; do
     COPYFILE_DISABLE=1 cp -p "$repo_root/docs/$document" "$plugin_root/docs/$document"
 done
-printf 'commit=%s\nworktree=%s\nstatus=candidate-test-not-release\n' \
-    "$commit" "$worktree_state" > "$plugin_root/BUILD-INFO.txt"
+version=$(sed -n 's/^    plugin_version = "\([^"]*\)",$/\1/p' "$plugin_root/main.lua")
+test -n "$version" || { echo "missing plugin version" >&2; exit 1; }
+printf 'commit=%s\nversion=%s\nworktree=%s\nstatus=candidate-test-not-release\n' \
+    "$commit" "$version" "$worktree_state" > "$plugin_root/BUILD-INFO.txt"
 
 archive_name="fanqielite-koreader-candidate-$short_commit.zip"
 archive="$stage_root/$archive_name"
