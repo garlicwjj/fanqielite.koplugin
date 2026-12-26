@@ -29,7 +29,7 @@ local Storage = require("fanqielite.storage")
 
 local FanqieLite = WidgetContainer:extend{
     name = "fanqielite",
-    plugin_version = "0.2.0-beta.2-shelf",
+    plugin_version = "0.2.0-beta.2-polish",
     is_doc_only = false,
 }
 
@@ -291,7 +291,8 @@ function FanqieLite:addToMainMenu(menu_items)
 end
 
 function FanqieLite:info(text, timeout)
-    UIManager:show(InfoMessage:new{ text = text, timeout = timeout })
+    UIManager:show(InfoMessage:new{ text = text, timeout = timeout, show_icon = false,
+        alignment = #text <= 60 and "center" or "left" })
 end
 
 function FanqieLite:show_cache_prune_warning(reason)
@@ -395,6 +396,7 @@ function FanqieLite:confirm_clear_all_caches()
         return
     end
     UIManager:show(ConfirmBox:new{
+        flush_events_on_show = true,
         text = "将清理本地书架中 " .. tostring(#plan.books) .. " 本书的 "
             .. tostring(plan.total) .. " 个章节缓存。\n\n"
             .. "书架、目录和阅读进度会保留；KOReader .sdr 阅读位置和未知文件不会删除。"
@@ -579,11 +581,11 @@ function FanqieLite:with_network(callback)
                 if failure and failure.retryable == true then
                     local retry_callback = callback
                     UIManager:show(ConfirmBox:new{
+                        flush_events_on_show = true,
                         text = "操作未完成：\n" .. message
                             .. "\n\n本次操作已经停止。是否重试同一操作？",
                         cancel_text = _("返回"),
                         ok_text = _("重试"),
-                        flush_events_on_show = true,
                         ok_callback = function()
                             UIManager:nextTick(function()
                                 self:with_network(retry_callback)
@@ -757,6 +759,7 @@ end
 
 function FanqieLite:show_empty_search()
     UIManager:show(ConfirmBox:new{
+        flush_events_on_show = true,
         text = "没有找到匹配的书籍。可以换用完整书名或作者名；"
             .. "如果官网搜索不可用，请打开番茄官网书籍详情页，复制地址栏链接后重新输入。"
             .. "\n\n本地书架、阅读进度和缓存没有改变。",
@@ -766,6 +769,30 @@ function FanqieLite:show_empty_search()
     })
 end
 
+local function show_shelf_panel(plugin, title, items, books)
+    local function plain()
+        UIManager:show(Menu:new{ title = title, item_table = items, is_borderless = true })
+    end
+    if Device.screen and Device.isTouchDevice and Device:isTouchDevice()
+            and Device.screen:getHeight() >= Device.screen:getWidth()
+            and (not books or #books > 0) then
+        local ok, panel = pcall(function()
+            local settings
+            if not books then
+                settings = {}
+                for i=1,#items-1 do settings[i] = items[i] end
+            end
+            return require("fanqielite.covergrid"):new{
+                storage = plugin.storage, books = books or {}, heading = title,
+                results = books and items, settings = settings, list = plain,
+                back = items[#items].callback, retry = books and items[#items-1].callback,
+            }
+        end)
+        if ok and panel then UIManager:show(panel); return end
+    end
+    plain()
+end
+
 function FanqieLite:show_search_results(query, results)
     local items = {}
     for _, result in ipairs(results) do
@@ -773,6 +800,7 @@ function FanqieLite:show_search_results(query, results)
         local existing = Library.find(self.library, book_id)
         local author = result.author ~= "" and (" · " .. result.author) or ""
         items[#items + 1] = {
+            caption = existing and "已在书架" or "查看书籍",
             text = result.title .. author .. (existing and "  [已在书架]" or ""),
             callback = existing and function() self:show_book(book_id) end or function()
                 self:with_network(function() self:load_book(book_id) end)
@@ -787,11 +815,7 @@ function FanqieLite:show_search_results(query, results)
         text = _("返回我的本地书架"),
         callback = function() self:show_home() end,
     }
-    UIManager:show(Menu:new{
-        title = "搜索：“" .. query .. "”",
-        item_table = items,
-        is_borderless = true,
-    })
+    show_shelf_panel(self, "搜索：“" .. query .. "”", items, results)
 end
 
 function FanqieLite:prompt_local_search()
@@ -821,6 +845,7 @@ end
 
 function FanqieLite:show_empty_local_search(query)
     UIManager:show(ConfirmBox:new{
+        flush_events_on_show = true,
         text = "本地书架中没有找到“" .. query .. "”。\n\n"
             .. "本次查找没有联网，书架、阅读进度和缓存没有改变。",
         cancel_text = _("返回书架"),
@@ -835,6 +860,7 @@ function FanqieLite:show_local_search_results(query, results)
         local book_id = book.id
         local author = book.author ~= "" and (" · " .. book.author) or ""
         items[#items + 1] = {
+            caption = shelf_progress_label(book):match("%[(.*)%]"),
             text = book.title .. author .. shelf_progress_label(book),
             callback = function() self:show_book(book_id) end,
         }
@@ -847,22 +873,17 @@ function FanqieLite:show_local_search_results(query, results)
         text = _("返回我的本地书架"),
         callback = function() self:show_home() end,
     }
-    UIManager:show(Menu:new{
-        title = "本地查找：“" .. query .. "”",
-        item_table = items,
-        is_borderless = true,
-    })
+    show_shelf_panel(self, "本地查找：“" .. query .. "”", items, results)
 end
 
 function FanqieLite:show_qr_import_status()
     UIManager:show(ConfirmBox:new{
+        flush_events_on_show = true,
         text = "一次性扫码导入（实验性）\n\n"
-            .. "本次授权只用于读取你在番茄官网的书架，并导入书名、作者、封面和官网提供的最近章节。"
-            .. "不会向账号写入阅读进度。只可阅读官网公开章节，导入书架不会解锁正文。\n\n"
-            .. "二维码、Cookie 和 Token 只在内存中短暂使用，不写入设置、缓存或日志；"
-            .. "读取结束后会尝试调用官方退出。扫码失败、取消或超时不会改变本地书架。\n\n"
-            .. "用番茄小说 App 扫码，在手机上确认后等待书架预览。"
-            .. "点按二维码页面会取消；只有点“导入”才会保存书目。",
+            .. "用番茄小说 App 扫码并在手机确认。点按二维码页面可取消；预览后点“导入”才会保存书目。\n\n"
+            .. "只读取书名、作者、封面和最近章节，不会向账号写入阅读进度。仅可阅读官网公开章节，导入书架不会解锁正文。\n\n"
+            .. "二维码、Cookie 和 Token 仅在内存中短暂使用，不写入设置、缓存或日志。读取后会尝试退出登录。"
+            .. "扫码失败、取消或超时不会改变本地书架。",
         cancel_text = _("暂不使用"),
         ok_text = _("显示二维码"),
         ok_callback = function() self:start_qr_import() end,
@@ -922,6 +943,7 @@ function FanqieLite:start_qr_import()
             or "官网本次未提供可验证的阅读进度，只导入书架信息。"
         local logout_note = notice and ("\n\n" .. notice) or ""
         UIManager:show(ConfirmBox:new{
+            flush_events_on_show = true,
             text = "官方书架读取完成，账号凭证已从插件内存中清除。\n\n"
                 .. "新增 " .. tostring(new_count) .. " 本，更新 "
                 .. tostring(update_count) .. " 本。\n" .. progress_note
@@ -988,6 +1010,7 @@ function FanqieLite:prepare_file_import(path)
     end
     logger.info("[FanqieLite] import validation passed; showing confirmation")
     UIManager:show(ConfirmBox:new{
+        flush_events_on_show = true,
         text = "文件格式验证通过，未发现 Cookie、Token、手机号等凭证字段。\n\n"
             .. "新增 " .. tostring(new_count) .. " 本，更新 " .. tostring(update_count) .. " 本。\n"
             .. "已有目录、缓存和本地阅读进度不会被覆盖。是否导入？",
@@ -1025,6 +1048,7 @@ function FanqieLite:prepare_local_export()
     if not open_call then existing = nil end
     if existing then pcall(existing.close, existing) end
     UIManager:show(ConfirmBox:new{
+        flush_events_on_show = true,
         text = "将 " .. tostring(#self.library.books) .. " 本书导出到 Kindle 用户盘根目录：\n\n"
             .. Import.FILENAME .. "\n\n"
             .. (existing and "同名文件已存在，确认后会安全替换。\n\n" or "")
@@ -1061,7 +1085,7 @@ function FanqieLite:show_settings()
             end,
         },
         {
-            text = _("清理全部章节缓存"),
+            text = _("清理全部章节缓存"), confirm = true,
             callback = function() self:confirm_clear_all_caches() end,
         },
         {
@@ -1115,7 +1139,7 @@ function FanqieLite:show_settings()
             callback = function() self:show_home() end,
         },
     }
-    UIManager:show(Menu:new{ title = _("设置与数据"), item_table = items, is_borderless = true })
+    show_shelf_panel(self, _("设置与数据"), items)
 end
 
 function FanqieLite:set_sort(mode)
@@ -1225,6 +1249,7 @@ end
 
 function FanqieLite:show_empty_chapter_search(book_id, query)
     UIManager:show(ConfirmBox:new{
+        flush_events_on_show = true,
         text = "本地目录中没有找到标题包含“" .. query .. "”的章节。\n\n"
             .. "本次查找没有联网，书架、阅读进度和缓存没有改变。",
         cancel_text = _("返回书籍"),
@@ -1246,7 +1271,8 @@ function FanqieLite:show_chapter_search_results(book_id, query, matches, truncat
         local chapter_id = match.chapter.id
         local status = current and current.id == chapter_id and "  [当前]" or ""
         items[#items + 1] = {
-            text = "第 " .. tostring(match.index) .. " 章 · " .. match.chapter.title .. status,
+            text = match.chapter.title, bold = status ~= "",
+            mandatory = "第 " .. tostring(match.index) .. " 章" .. status,
             callback = function() self:open_chapter_by_id(book.id, chapter_id) end,
         }
     end
@@ -1428,6 +1454,7 @@ end
 function FanqieLite:show_cache_ahead_result(book_id, message, offer_offline_list)
     if not offer_offline_list then self:info(message); return end
     UIManager:show(ConfirmBox:new{
+        flush_events_on_show = true,
         text = message,
         cancel_text = _("返回书籍"),
         ok_text = _("查看可离线章节"),
@@ -1486,6 +1513,7 @@ function FanqieLite:confirm_cache_ahead(book_id)
     end
     local first, last = plan[1].index, plan[#plan].index
     UIManager:show(ConfirmBox:new{
+        flush_events_on_show = true,
         text = "将从当前第 " .. tostring(book.current_index) .. " 章开始，联网保存 "
             .. tostring(#plan) .. " 个尚未缓存章节（位于第 " .. tostring(first)
             .. "–" .. tostring(last) .. " 章之间），用于离线阅读。\n\n"
@@ -1579,7 +1607,8 @@ function FanqieLite:show_offline_chapters(book_id)
         local chapter_id, chapter_index = entry.id, entry.index
         local current = chapter_index == book.current_index and "  [当前]" or ""
         items[#items + 1] = {
-            text = "第 " .. tostring(chapter_index) .. " 章 · " .. entry.title .. current,
+            text = entry.title, bold = current ~= "",
+            mandatory = "第 " .. tostring(chapter_index) .. " 章" .. current,
             callback = function()
                 self:open_cached_chapter_by_id(book.id, chapter_id)
             end,
@@ -1724,6 +1753,7 @@ function FanqieLite:confirm_remove(book_id)
     if not book then return end
     local cached_count = self:safe_cached_count(book_id)
     UIManager:show(ConfirmBox:new{
+        flush_events_on_show = true,
         text = "确定从本地书架移除《" .. book.title .. "》吗？\n\n"
             .. "移除只删除本地书架记录，不会同时删除缓存。"
             .. "移除后可选择是否立即清理；选择保留时，"
@@ -1753,6 +1783,7 @@ function FanqieLite:offer_removed_cache_cleanup(book_id, title, cached_count)
         and ("检测到 " .. tostring(cached_count) .. " 个章节缓存。")
         or "缓存数量暂时无法读取。"
     UIManager:show(ConfirmBox:new{
+        flush_events_on_show = true,
         text = "已从本地书架移除《" .. title .. "》。\n\n" .. cache_text
             .. "是否现在清理该书的数字 XHTML 章节缓存？\n\n"
             .. "取消将保留缓存，以后重新添加同一本书时仍可复用。"
@@ -1790,6 +1821,7 @@ function FanqieLite:confirm_clear_cache(book_id)
     local book = Library.find(self.library, book_id)
     if not book then return end
     UIManager:show(ConfirmBox:new{
+        flush_events_on_show = true,
         text = "确定清理《" .. book.title .. "》的章节缓存吗？\n\n书籍、目录和阅读进度会保留；离线时将无法打开被清理的章节。",
         ok_text = _("清理"),
         ok_callback = function()
@@ -1847,7 +1879,8 @@ local function catalog_chapter_items(plugin, book, start_index, end_index,
             status = status .. "  [缓存需修复]"
         end
         items[#items + 1] = {
-            text = chapter.title .. status,
+            text = chapter.title, bold = index == book.current_index,
+            mandatory = status ~= "" and status:sub(3) or nil,
             callback = function() plugin:open_chapter(book.id, chapter_index) end,
         }
     end
@@ -1902,7 +1935,8 @@ function FanqieLite:show_catalog(book_id)
             local status = book.current_index >= range_start and book.current_index <= range_end
                 and "  [当前]" or ""
             items[#items + 1] = {
-                text = "第 " .. tostring(range_start) .. "–" .. tostring(range_end) .. " 章" .. status,
+                text = "第 " .. tostring(range_start) .. "–" .. tostring(range_end) .. " 章",
+                bold = status ~= "", mandatory = status ~= "" and "[当前]" or nil,
                 callback = function()
                     self:show_catalog_range(book.id, range_start, range_end)
                 end,

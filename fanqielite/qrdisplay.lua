@@ -5,6 +5,31 @@ local UIManager = require("ui/uimanager")
 local QRDisplay = {}
 QRDisplay.__index = QRDisplay
 
+-- Leave sizing, timeout and gestures to the native QR widget.
+local function decorate(message)
+    local w,h = message.width,message.height
+    local paint = message.paintTo
+    if type(paint) ~= "function" or h < w*1.28 then return end
+    local Text = require("ui/widget/textwidget")
+    local Font = require("ui/font")
+    local BB = require("ffi/blitbuffer")
+    local function caption(bb, text, y, bold)
+        local t = Text:new{ text=text, face=Font:getFace("cfont",16), bold=bold, max_width=w }
+        local dim = t:getSize()
+        if dim.h < (h-w)/3 then
+            t:paintTo(bb,math.floor((w-dim.w)/2),math.floor(y-dim.h/2))
+        end
+        t:free()
+    end
+    function message:paintTo(bb,x,y)
+        bb:paintRect(0,0,w,h,BB.COLOR_WHITE)
+        pcall(caption,bb,"用番茄小说 App 扫码",(h-w)/4,true)
+        pcall(caption,bb,"手机确认后请稍候  ·  点按屏幕取消",h-(h-w)/4,false)
+        return paint(self,bb,x,y)
+    end
+    message.full_page = true
+end
+
 -- KOReader 2026.03 QRWidget silently truncates after 2953 bytes. Keep a lower
 -- explicit limit so an authorization payload is either exact or not shown.
 QRDisplay.MAX_BYTES = 2048
@@ -44,6 +69,7 @@ function QRDisplay:show(payload, timeout, on_dismiss)
         self._on_dismiss = nil
         message.text = nil
         message.dismiss_callback = nil
+        if message.full_page then UIManager:setDirty(nil,"ui") end
         notify(on_dismiss, "dismissed")
     end
     local constructed, result = pcall(function()
@@ -59,6 +85,7 @@ function QRDisplay:show(payload, timeout, on_dismiss)
         return nil, "无法生成二维码；本地书架和账号状态没有改变"
     end
     message = result
+    pcall(decorate, message)
     self._message = message
     self._on_dismiss = on_dismiss
     local displayed = pcall(UIManager.show, UIManager, message)
@@ -70,6 +97,7 @@ function QRDisplay:show(payload, timeout, on_dismiss)
         if type(message.free) == "function" then pcall(message.free, message) end
         return nil, "无法显示二维码；本地书架和账号状态没有改变"
     end
+    if message.full_page then UIManager:setDirty(message,"ui") end
     return true
 end
 
@@ -87,6 +115,7 @@ function QRDisplay:hide(reason)
     end
     self._message = nil
     self._on_dismiss = nil
+    if message.full_page then UIManager:setDirty(nil,"ui") end
     notify(callback, reason or "closed")
     return true
 end

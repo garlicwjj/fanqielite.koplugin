@@ -92,9 +92,9 @@ offline_item.callback()
 assert(shown.title == "离线章节测试书\n可离线章节（2 章）",
     "offline list did not show its verified chapter count")
 assert(#shown.item_table == 3, "offline list included damaged or uncached chapters")
-assert(shown.item_table[1].text == "第 1 章 · 第一章",
+assert(shown.item_table[1].text == "第一章" and shown.item_table[1].mandatory == "第 1 章",
     "offline list lost the first absolute chapter position")
-assert(shown.item_table[2].text == "第 3 章 · 第三章  [当前]",
+assert(shown.item_table[2].text == "第三章" and shown.item_table[2].mandatory == "第 3 章  [当前]",
     "offline list lost the current chapter marker")
 assert(shown.item_table[3].text == "返回书籍",
     "offline list still depends on a hidden back gesture")

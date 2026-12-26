@@ -146,4 +146,21 @@ assert(retry:hide("cancelled"), "close retry failed")
 assert(retry:status().visible == false and retry_callbacks == 1, "close retry did not finish")
 assert(not contains(retry, canary), "close retry retained QR canary")
 
+local captions, painted = {}, false
+package.loaded["ui/font"] = {getFace=function() return {} end}
+package.loaded["ffi/blitbuffer"] = {COLOR_WHITE=255}
+package.loaded["ui/widget/textwidget"] = {new=function(_,opts)
+    return {getSize=function() return {w=500,h=40} end,free=function() end,
+        paintTo=function(_,_,x,y) captions[#captions+1]={y=y,text=opts.text} end}
+end}
+require("ui/uimanager").setDirty=function() end
+require("ui/widget/qrmessage").new=function(_,opts)
+    opts.paintTo=function(self) painted=self.text==payload end
+    return opts
+end
+assert(retry:show(payload,10))
+shown[#shown]:paintTo({paintRect=function() end},0,0)
+assert(painted and #captions==2 and not contains(captions,canary))
+assert(captions[1].y+40<188 and captions[2].y>1260)
+assert(retry:hide())
 print("QR display tests passed")

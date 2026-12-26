@@ -28,8 +28,8 @@ end
 
 function Grid:init()
     self.dimen = Device.screen:getSize()
-    self.capacity = #self.books <= 2 and 2 or 4
-    self.pages = math.ceil(#self.books / self.capacity)
+    self.capacity = not self.results and #self.books <= 2 and 2 or 4
+    self.pages = math.max(1, math.ceil(#self.books / self.capacity))
     self.page = math.min(self.pages, math.max(1, self.start_page or 1))
     self.images, self.targets = {}, {}
     self.ges_events.ShelfTap = { Gesture:new{ ges = "tap", range = self.dimen } }
@@ -117,14 +117,16 @@ function Grid:draw(bb)
             local dark = index%2 == 0
             local ink = dark and white or black
             rect(x,y,coverW,coverH,dark and BB.COLOR_GRAY_2 or BB.COLOR_GRAY_E)
-            rect(x+coverW*.07,y,stroke,coverH,ink)
+            if self.results then
+                label(string.format("%02d",index),x,y+coverH*.48,coverW,19,true,ink,"center")
+                rect(x+coverW*.36,y+coverH*.69,coverW*.28,stroke,ink)
+                return
+            end
             label("FANQIE   /   "..string.format("%02d",index),x+coverW*.14,y+coverH*.13,coverW*.80,12,false,ink)
             rect(x+coverW*.14,y+coverH*.22,coverW*.22,stroke*2,ink)
             label(book.title,x+coverW*.14,y+coverH*.44,coverW*.8,19,true,ink)
             label(book.author or "",x+coverW*.14,y+coverH*.84,coverW*.8,13,false,ink)
         end
-        rect(x+coverW*.035,y,stroke,coverH,BB.COLOR_GRAY_4)
-        rect(x+coverW*.035+stroke,y,stroke,coverH,BB.COLOR_GRAY_D)
     end
     local function bar(book,x,y,width)
         local n = #book.chapters
@@ -145,13 +147,18 @@ function Grid:draw(bb)
     local function icon(kind,cx,cy,ink)
         local u = math.max(1,floor(w/330))
         local function line(x,y,a,b) rect(cx+x*u,cy+y*u,a*u,b*u,ink) end
-        if kind == "list" or kind == "manage" then
+        if kind == "manage" then
+            for i=-1,1 do
+                line(-7,5*i,14,1)
+                line(i==0 and 2 or -4,5*i-1,2,3)
+            end
+        elseif kind == "list" then
             for i=-1,1 do
                 line(-6,5*i-1,2,2)
-                line(-2,5*i-1,9,2)
+                line(-2,5*i,9,1)
             end
         elseif kind == "plus" then
-            line(-7,-1,14,2); line(-1,-7,2,14)
+            line(-7,0,15,1); line(0,-7,1,15)
         else
             for i=-5,5 do
                 if kind == "close" then
@@ -176,6 +183,61 @@ function Grid:draw(bb)
         hit(w/2,h*(y-.034),w/2,h*.068,second)
     end
     local wide = w-2*pad
+    if self.settings or self.results then
+        icon("back",pad+w*.01,h*.052,black)
+        label("书架",pad+w*.045,h*.052,w*.20,17,true)
+        hit(0,0,w*.30,h*.10,self.back)
+        label(self.heading,w*.30,h*.052,w*.645,17,true,black,"right")
+        rect(pad,h*.096,wide,stroke,black)
+        if self.settings then
+            local groups = { [1]="书架与备份", [3]="离线缓存", [5]="阅读与帮助" }
+            local top = .11
+            for i,item in ipairs(self.settings) do
+                if groups[i] then
+                    label(groups[i],pad,h*(top+.035),wide,14,false,gray)
+                    top = top+.068
+                end
+                local cy = h*(top+.04)
+                label(item.text,pad,cy,w*.64,17,false)
+                if item.confirm then label("需确认",w*.68,cy,w*.18,14,false,gray,"right") end
+                icon("next",w*.92,cy,gray)
+                hit(0,h*top,w,h*.08,item.callback)
+                top = top+.08
+                if not groups[i+1] and i<#self.settings then
+                    rect(pad,h*top,wide,stroke,BB.COLOR_GRAY_D)
+                end
+            end
+            return
+        end
+        local ch = floor(math.min(h*.148,w*.21))
+        local cw = floor(ch*.75)
+        for slot=1,self.capacity do
+            local index = (self.page-1)*self.capacity+slot
+            local book, item = self.books[index], self.results[index]
+            if not book then break end
+            local top = h*(.105+(slot-1)*.19)
+            jacket(book,index,pad,floor(top+(.19*h-ch)/2),cw,ch)
+            local x = pad+cw+w*.045
+            local tw = w*.86-x
+            label(book.title,x,top+h*.052,tw,18,true)
+            label(book.author or "",x,top+h*.097,tw,15,false,gray)
+            label(item.caption,x,top+h*.14,tw,14,false,gray)
+            icon("next",w*.92,top+h*.095,gray)
+            hit(0,top,w,h*.19,item.callback)
+        end
+        rect(pad,h*.88,wide,stroke,black)
+        label("重新查找",pad,h*.94,w*.35,16,true)
+        hit(0,h*.88,w*.40,h*.12,self.retry)
+        label(self.page.." / "..self.pages,w*.61,h*.94,w*.22,15,false,gray,"center")
+        for _,delta in ipairs({-1,1}) do
+            if self.page+delta>=1 and self.page+delta<=self.pages then
+                local cx = w*(.72+delta*.18)
+                icon(delta<0 and "back" or "next",cx,h*.94,black)
+                hit(cx-w*.09,h*.88,w*.18,h*.12,nil,delta)
+            end
+        end
+        return
+    end
     if self.detail then
         local book = self.books[1]
         local n = #book.chapters

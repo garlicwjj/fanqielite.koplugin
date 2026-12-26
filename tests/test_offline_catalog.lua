@@ -105,9 +105,9 @@ local plugin = setmetatable({
 plugin:show_catalog(book_id)
 assert(shown.title == "目录测试书\n离线可读 1 章；1 章缓存需修复",
     "catalog did not summarize verified offline availability")
-assert(shown.item_table[1].text == "第一章  [可离线]",
+assert(shown.item_table[1].text == "第一章" and shown.item_table[1].mandatory == "[可离线]",
     "verified cache was not visible in the catalog")
-assert(shown.item_table[2].text == "第二章  [当前]  [缓存需修复]",
+assert(shown.item_table[2].text == "第二章" and shown.item_table[2].mandatory == "[当前]  [缓存需修复]",
     "current corrupt cache state was not visible in the catalog")
 assert(shown.item_table[3].text == "第三章",
     "uncached chapter was incorrectly marked as offline")
@@ -129,9 +129,9 @@ assert(shown.title == "目录测试书\n离线缓存状态不可读",
     "unreadable cache inventory did not use a fixed catalog summary")
 assert(not shown.title:find("CANARY", 1, true),
     "catalog exposed the raw cache inventory error")
-assert(shown.item_table[2].text == "第二章  [当前]",
+assert(shown.item_table[2].text == "第二章" and shown.item_table[2].mandatory == "[当前]",
     "unreadable inventory removed the current chapter marker")
-assert(not shown.item_table[1].text:find("可离线", 1, true),
+assert(not shown.item_table[1].mandatory,
     "unreadable inventory made an unverified offline claim")
 
 inventory_mode = "throw"
@@ -143,7 +143,7 @@ assert(not shown.title:find("CANARY", 1, true),
     "catalog exposed an unexpected cache inventory exception")
 assert(inventory_tostring_calls == 0,
     "catalog stringified an unexpected cache inventory exception")
-assert(shown.item_table[2].text == "第二章  [当前]",
+assert(shown.item_table[2].text == "第二章" and shown.item_table[2].mandatory == "[当前]",
     "cache inventory exception prevented safe directory browsing")
 opened_id, opened_index = nil, nil
 shown.item_table[3].callback()
@@ -174,7 +174,7 @@ assert(#shown.item_table == 101,
     "long catalog eagerly created one menu item per chapter")
 assert(shown.item_table[1].text == "第 1–100 章",
     "long catalog did not start with a clear fixed-size range")
-assert(shown.item_table[56].text == "第 5501–5600 章  [当前]",
+assert(shown.item_table[56].text == "第 5501–5600 章" and shown.item_table[56].mandatory == "[当前]",
     "long catalog did not identify the current chapter range")
 assert(shown.item_table[100].text == "第 9901–10000 章",
     "long catalog did not retain the final range boundary")
@@ -187,14 +187,14 @@ assert(#shown.item_table == 101,
     "long catalog range did not keep chapter menu allocation bounded")
 assert(shown.title:find("第 5501–5600 章", 1, true),
     "long catalog range did not explain its chapter boundary")
-assert(shown.item_table[55].text == "长书第 5555 章  [当前]  [可离线]",
+assert(shown.item_table[55].text == "长书第 5555 章" and shown.item_table[55].mandatory == "[当前]  [可离线]",
     "long catalog range lost current or offline chapter state")
 assert(shown.item_table[101].text == "返回章节目录",
     "long catalog range still depends on a hidden back gesture")
 assert(goto_index == 55, "long catalog range did not open near the current chapter")
 local long_range_menu = shown
 shown.item_table[101].callback()
-assert(shown.item_table[56].text == "第 5501–5600 章  [当前]",
+assert(shown.item_table[56].text == "第 5501–5600 章" and shown.item_table[56].mandatory == "[当前]",
     "range return action did not restore the parent catalog")
 long_range_menu.item_table[100].callback()
 assert(opened_id == long_book_id and opened_index == 5600,
@@ -223,7 +223,7 @@ plugin.library.books[#plugin.library.books + 1] = {
 plugin.storage.verified_cached_chapter_ids = function() return {}, {} end
 goto_index = nil
 plugin:show_catalog(direct_book_id)
-assert(#shown.item_table == 201 and shown.item_table[200].text == "边界第 200 章  [当前]"
+assert(#shown.item_table == 201 and shown.item_table[200].text == "边界第 200 章" and shown.item_table[200].mandatory == "[当前]"
         and shown.item_table[201].text == "返回书籍",
     "catalog changed the direct chapter list at its documented boundary")
 assert(goto_index == 200, "direct catalog boundary did not select the current chapter")
@@ -239,13 +239,13 @@ goto_index = nil
 plugin:show_catalog(threshold_book_id)
 assert(#shown.item_table == 4,
     "catalog did not switch to bounded ranges immediately above the direct limit")
-assert(shown.item_table[3].text == "第 201–201 章  [当前]",
+assert(shown.item_table[3].text == "第 201–201 章" and shown.item_table[3].mandatory == "[当前]",
     "catalog lost the final partial range or current marker")
 assert(shown.item_table[4].text == "返回书籍",
     "segmented catalog omitted its explicit book return action")
 assert(goto_index == 3, "catalog did not select the final partial range")
 shown.item_table[3].callback()
-assert(#shown.item_table == 2 and shown.item_table[1].text == "边界第 201 章  [当前]"
+assert(#shown.item_table == 2 and shown.item_table[1].text == "边界第 201 章" and shown.item_table[1].mandatory == "[当前]"
         and shown.item_table[2].text == "返回章节目录",
     "final partial range did not contain the exact remaining chapter")
 shown.item_table[1].callback()

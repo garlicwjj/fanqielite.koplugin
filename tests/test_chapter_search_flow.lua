@@ -66,7 +66,8 @@ assert(search_entry, "book details did not expose offline chapter search")
 
 plugin:submit_chapter_search(book_id, "家乡", nil)
 assert(shown.title == "章节查找：“家乡”", "chapter search results did not open")
-assert(shown.item_table[1].text == "第 2 章 · 第2章 家乡美  [当前]",
+assert(shown.item_table[1].text == "第2章 家乡美" and shown.item_table[1].bold
+    and shown.item_table[1].mandatory == "第 2 章  [当前]",
     "chapter search result lost its absolute index or current marker")
 table.insert(book.chapters, 1, {
     id = "7134567890123456799", title = "新增序章",

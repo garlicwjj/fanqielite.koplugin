@@ -104,5 +104,28 @@ for _, test in ipairs({
 end
 assert(labels["联网获取目录并开始阅读"] and labels["继续阅读"] and labels["已缓存 2 章"])
 assert(freed == images)
+for _,size in ipairs({{600,800},{1072,1448}}) do
+    width,height=size[1],size[2]
+    local panel=make(5)
+    panel.heading, panel.results="查找",{}
+    for i=1,5 do
+        panel.results[i]={caption="已在书架",callback=function() taps.result=i end}
+    end
+    panel:paintTo(bb)
+    assert(labels["02"] and labels["已在书架"])
+    tap(panel,.9,.94)
+    panel:paintTo(bb)
+    tap(panel,.4,.2)
+    assert(taps.result==5)
+    local settings=make(1)
+    settings.heading,settings.settings="设置与数据",{}
+    for i=1,8 do
+        settings.settings[i]={text="设置"..i,confirm=i==4,callback=function() taps.setting=i end}
+    end
+    settings:paintTo(bb)
+    assert(labels["需确认"] and labels["阅读与帮助"])
+    tap(settings,.4,.525)
+    assert(taps.setting==4 and freed==images)
+end
 io.open=original_open
 print("cover grid tests passed")
