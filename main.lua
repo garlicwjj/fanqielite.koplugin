@@ -29,7 +29,7 @@ local Storage = require("fanqielite.storage")
 
 local FanqieLite = WidgetContainer:extend{
     name = "fanqielite",
-    plugin_version = "0.2.0-beta.2-cover",
+    plugin_version = "0.2.0-beta.2-shelf",
     is_doc_only = false,
 }
 
@@ -1396,7 +1396,7 @@ function FanqieLite:show_home(force_list)
         if can_grid and not force_list then
             local ok, grid = pcall(function()
                 return require("fanqielite.covergrid"):new{
-                    storage = self.storage, books = books, recent = items[1],
+                    storage = self.storage, books = books, recent = items[1], featured = recent,
                     start_page = self.cover_page,
                     page_changed = function(page) self.cover_page = page end,
                     add = items[2].callback, manage = items[3].callback,
@@ -1610,7 +1610,7 @@ function FanqieLite:update_cover(book_id)
     end)
 end
 
-function FanqieLite:show_book(book_id)
+function FanqieLite:show_book(book_id, plain)
     local book = Library.find(self.library, book_id)
     if not book then self:info("这本书已不在本地书架中"); return end
     local cached_count = self:safe_cached_count(book.id)
@@ -1696,6 +1696,23 @@ function FanqieLite:show_book(book_id)
     items[#items + 1] = {
         text = _("返回我的本地书架"), callback = function() self:show_home() end,
     }
+    local function more() self:show_book(book_id, true) end
+    if not plain and Device.screen and Device.isTouchDevice and Device:isTouchDevice()
+            and Device.screen:getHeight() >= Device.screen:getWidth() then
+        local ok, view = pcall(function()
+            return require("fanqielite.covergrid"):new{
+                storage = self.storage, books = {book}, detail = true, cached = cached_count,
+                read = items[1].callback, has_progress = book_has_progress(book),
+                back = function() self:show_home() end, list = more,
+                catalog = function() self:show_catalog(book_id) end,
+                search = function() self:prompt_chapter_search(book_id) end,
+                offline = function() self:show_offline_chapters(book_id) end,
+                prepare = function() self:confirm_cache_ahead(book_id) end,
+                cover = function() self:update_cover(book_id) end,
+            }
+        end)
+        if ok and view then UIManager:show(view); return end
+    end
     UIManager:show(Menu:new{
         title = book.title, subtitle = book.author ~= "" and book.author or nil,
         item_table = items, is_borderless = true,

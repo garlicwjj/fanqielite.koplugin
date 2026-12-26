@@ -2,7 +2,7 @@
 
 [![Lua 5.1 checks](https://github.com/garlicwjj/fanqielite.koplugin/actions/workflows/lua51.yml/badge.svg)](https://github.com/garlicwjj/fanqielite.koplugin/actions/workflows/lua51.yml)
 
-**0.2.0-beta.2-cover · 封面预览版**。竖屏触摸设备可展示本地封面，缺图时排版书名，详见 [安装说明](INSTALL.md)。扫码不会解锁正文，手机 App 能读的章节不一定能在 Kindle 上读。
+**0.2.0-beta.2-shelf · 书架与详情预览版**。轻触封面打开书籍详情，底部可直接续读；“更多”保留完整菜单。详见 [安装说明](INSTALL.md)。扫码不会解锁正文，手机 App 能读的章节不一定能在 Kindle 上读。
 
 ## 第一次阅读
 

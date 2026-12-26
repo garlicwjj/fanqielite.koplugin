@@ -103,28 +103,7 @@ function Grid:draw(bb)
         self.targets[#self.targets+1] = { x=x,y=y,w=a,h=b,action=action,delta=delta }
     end
     rect(0,0,w,h,white)
-    label("我的书架",pad,h*.055,w*.40,25,true)
-    label(#self.books .. " 本",w*.45,h*.055,w*.16,15,false,gray)
-    label("列表",w*.63,h*.055,w*.16,17,false,black,"center")
-    label("关闭",w*.80,h*.055,w*.16,17,false,black,"center")
-    hit(w*.62,0,w*.18,h*.10,self.list)
-    hit(w*.80,0,w*.20,h*.10)
-    rect(pad,h*.10,w-2*pad,stroke,black)
-
-    local rows = self.capacity / 2
-    local cellH = h * (rows == 1 and .66 or .64) / rows
-    local cellW = (w - pad) / 2
-    local coverH = floor(math.min(cellH - h*.096, (cellW - pad)*4/3))
-    local coverW = floor(coverH * .75)
-    for slot = 1, self.capacity do
-        local index = (self.page-1)*self.capacity + slot
-        local book = self.books[index]
-        if not book then break end
-        local cx = (self.capacity == 2 and #self.books == 1) and w/2
-            or pad/2 + ((slot-1)%2+.5)*cellW
-        local top = h*.115 + floor((slot-1)/2)*cellH
-        local y = floor(top+(cellH-coverH-h*.085)/2)
-        local x = floor(cx-coverW/2)
+    local function jacket(book,index,x,y,coverW,coverH)
         rect(x+stroke*3,y+stroke*3,coverW,coverH,BB.COLOR_GRAY_D)
         rect(x-stroke,y-stroke,coverW+stroke*2,coverH+stroke*2,black)
         if self.images[index] == nil then
@@ -144,39 +123,143 @@ function Grid:draw(bb)
             label(book.title,x+coverW*.14,y+coverH*.44,coverW*.8,19,true,ink)
             label(book.author or "",x+coverW*.14,y+coverH*.84,coverW*.8,13,false,ink)
         end
-        local base = y+coverH
-        label(book.title,cx-cellW*.46,base+h*.026,cellW*.92,17,true,black,"center")
+        rect(x+coverW*.035,y,stroke,coverH,BB.COLOR_GRAY_4)
+        rect(x+coverW*.035+stroke,y,stroke,coverH,BB.COLOR_GRAY_D)
+    end
+    local function bar(book,x,y,width)
         local n = #book.chapters
-        local progress = n > 0 and ((book.last_opened_at or 0) > 0 or book.imported_progress ~= nil)
-        local status = n == 0 and "待获取目录" or (progress and (book.current_index.." / "..n.." 章") or "未读")
-        label(status,cx-cellW*.46,base+h*.054,cellW*.92,14,false,gray,"center")
-        rect(x,base+h*.076,coverW,stroke*2,BB.COLOR_GRAY_D)
-        if progress then rect(x,base+h*.076,math.max(stroke,coverW*book.current_index/n),stroke*2,black) end
+        local started = n > 0 and ((book.last_opened_at or 0) > 0 or book.imported_progress ~= nil)
+        rect(x,y,width,stroke*3,BB.COLOR_GRAY_B)
+        if started then
+            rect(x,y,math.max(stroke*2,width*book.current_index/n),stroke*3,black)
+        end
+        return n == 0 and "待获取目录" or (started and (book.current_index.." / "..n.." 章") or "未读")
+    end
+    local function chapter(book)
+        local entry = book.chapters[book.current_index]
+        if not entry then return "待获取目录" end
+        local title = entry.title or ""
+        if title:find("^第%s*%d+%s*章") then return title end
+        return "第 "..book.current_index.." 章  "..title
+    end
+    local function icon(kind,cx,cy,ink)
+        local u = math.max(1,floor(w/330))
+        local function line(x,y,a,b) rect(cx+x*u,cy+y*u,a*u,b*u,ink) end
+        if kind == "list" or kind == "manage" then
+            for i=-1,1 do
+                line(-6,5*i-1,2,2)
+                line(-2,5*i-1,9,2)
+            end
+        elseif kind == "plus" then
+            line(-7,-1,14,2); line(-1,-7,2,14)
+        else
+            for i=-5,5 do
+                if kind == "close" then
+                    line(i-1,i-1,2,2); line(-i-1,i-1,2,2)
+                else
+                    local dx = kind == "back" and -1 or 1
+                    line(dx*(3-math.abs(i))-1,i-1,2,2)
+                end
+            end
+        end
+    end
+    local function pair(y,left,right,first,second,icons)
+        local offset = icons and .035 or 0
+        if icons then
+            icon("plus",w*.156,h*y,black)
+            icon("manage",w*.605,h*y,black)
+        end
+        label(left,w*(.055+offset),h*y,w*.42,16,false,black,"center")
+        label(right,w*(.525+offset),h*y,w*.42,16,false,black,"center")
+        rect(w/2,h*(y-.016),stroke,h*.032,BB.COLOR_GRAY_B)
+        hit(0,h*(y-.034),w/2,h*.068,first)
+        hit(w/2,h*(y-.034),w/2,h*.068,second)
+    end
+    local wide = w-2*pad
+    if self.detail then
+        local book = self.books[1]
+        local n = #book.chapters
+        icon("back",pad+w*.01,h*.052,black)
+        label("书架",pad+w*.045,h*.052,w*.24,17,true)
+        label("更多",w*.70,h*.052,w*.245,17,false,black,"right")
+        hit(0,0,w*.35,h*.10,self.back)
+        hit(w*.68,0,w*.32,h*.10,self.list)
+        local ch = floor(math.min(h*.34,w*.55))
+        local cw = floor(ch*.75)
+        jacket(book,1,floor((w-cw)/2),floor(h*.11),cw,ch)
+        label(book.title,pad,h*.494,wide,23,true,black,"center")
+        label(book.author ~= "" and book.author or "作者未标注",pad,h*.536,wide,15,false,gray,"center")
+        local status = bar(book,pad,h*.652,wide)
+        local cache = self.cached and ("已缓存 "..self.cached.." 章") or "缓存状态不可读"
+        label(status,pad,h*.613,wide*.5,15,true)
+        label(cache,w/2,h*.613,wide*.5,15,false,gray,"right")
+        if n > 0 then
+            pair(.713,"章节目录","查找章节",self.catalog,self.search)
+            rect(pad,h*.757,wide,stroke,BB.COLOR_GRAY_D)
+            pair(.802,"离线章节","准备离线阅读",self.offline,self.prepare)
+        else
+            label("首次阅读需联网获取目录",pad,h*.708,wide,16,false,gray,"center")
+            pair(.802,"联网更新封面","返回书架",self.cover,self.back)
+        end
+        rect(pad,h*.865,wide,h*.108,black)
+        local action = n == 0 and "联网获取目录并开始阅读" or (self.has_progress and "继续阅读" or "开始阅读")
+        label(action,pad*1.5,h*(n==0 and .919 or .899),wide*.84,18,true,white)
+        if n>0 then label(chapter(book),pad*1.5,h*.941,wide*.84,15,false,white) end
+        icon("next",w*.89,h*.919,white)
+        hit(pad,h*.855,wide,h*.13,self.read)
+        return
+    end
+    label("书架",pad,h*.054,w*.20,25,true)
+    label(#self.books .. " 本",w*.205,h*.056,w*.25,15,false,gray)
+    icon("list",w*.73,h*.054,black)
+    icon("close",w*.91,h*.054,black)
+    hit(w*.62,0,w*.20,h*.10,self.list)
+    hit(w*.82,0,w*.18,h*.10)
+    rect(pad,h*.096,wide,stroke,black)
+
+    local rows = self.capacity / 2
+    local cellH = h * (rows == 1 and .65 or .62) / rows
+    local cellW = (w - pad) / 2
+    local coverH = floor(math.min(cellH - h*.116, (cellW - pad)*4/3))
+    local coverW = floor(coverH * .75)
+    for slot = 1, self.capacity do
+        local index = (self.page-1)*self.capacity + slot
+        local book = self.books[index]
+        if not book then break end
+        local cx = #self.books == 1 and w/2 or pad/2 + ((slot-1)%2+.5)*cellW
+        local top = h*.115 + floor((slot-1)/2)*cellH
+        local y = floor(top+(cellH-coverH-h*.105)*(rows == 1 and .30 or .50))
+        local x = floor(cx-coverW/2)
+        jacket(book,index,x,y,coverW,coverH)
+        local base = y+coverH
+        local tw = cellW*.90
+        label(book.title,cx-tw/2,base+h*.026,tw,17,true,black,"center")
+        local status = bar(book,cx-tw/2,base+h*.094,tw)
+        if book.author and book.author ~= "" then
+            label(book.author,cx-tw/2,base+h*.052,tw,13,false,gray,"center")
+        end
+        label(status,cx-tw/2,base+h*.077,tw,13,false,gray,"center")
         hit(cx-cellW/2,top,cellW,cellH,function() self.open(book.id) end)
     end
     if self.pages > 1 then
-        label(self.page.."  /  "..self.pages,0,h*.781,w,14,false,gray,"center")
+        label(self.page.."  /  "..self.pages,0,h*.761,w,14,false,gray,"center")
         if self.page > 1 then
-            label("上一页",pad,h*.781,w*.3,15,false)
-            hit(0,h*.755,w*.4,h*.052,nil,-1)
+            label("上一页",pad,h*.761,w*.3,15,false)
+            hit(0,h*.735,w*.4,h*.05,nil,-1)
         end
         if self.page < self.pages then
-            label("下一页",w*.7-pad,h*.781,w*.3,15,false,black,"right")
-            hit(w*.6,h*.755,w*.4,h*.052,nil,1)
+            label("下一页",w*.7-pad,h*.761,w*.3,15,false,black,"right")
+            hit(w*.6,h*.735,w*.4,h*.05,nil,1)
         end
     end
-    local mid = self.pages > 1 and .843 or .826
-    local edge = self.pages > 1 and .807 or .78
-    label("添加书籍",pad,h*mid,w*.42,16,false,black,"center")
-    label("查找与管理",w*.525,h*mid,w*.42,16,false,black,"center")
-    rect(w/2,h*(mid-.016),stroke,h*.032,BB.COLOR_GRAY_B)
-    hit(0,h*edge,w/2,h*(.88-edge),self.add)
-    hit(w/2,h*edge,w/2,h*(.88-edge),self.manage)
+    pair(rows == 1 and .796 or .821,"添加书籍","查找与管理",self.add,self.manage,true)
     local recent = self.recent
-    rect(pad,h*.887,w-2*pad,h*.078,black)
-    label(recent.text,pad*1.4,h*.926,w*.60,17,true,white)
-    label(recent.mandatory,w*.68,h*.926,w*.24,15,false,white,"right")
-    hit(pad,h*.88,w-2*pad,h*.10,recent.callback)
+    rect(pad,h*.865,wide,h*.108,black)
+    label(recent.text,pad*1.5,h*.9,wide*.84,18,true,white)
+    label(self.featured and chapter(self.featured) or recent.mandatory,
+        pad*1.5,h*.942,wide*.84,14,false,white)
+    icon("next",w*.89,h*.919,white)
+    hit(pad,h*.855,wide,h*.13,recent.callback)
 end
 
 function Grid:paintTo(bb)

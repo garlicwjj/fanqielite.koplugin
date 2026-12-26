@@ -83,5 +83,26 @@ assert(taps.add and taps.manage)
 local smaller = make(3,2)
 assert(smaller.page == 1)
 smaller:onClose()
+local function detail(pending)
+    local g = make(1)
+    g.detail, g.cached, g.has_progress = true, 2, true
+    if pending then g.books[1].chapters = {} end
+    for _, key in ipairs({"read","back","catalog","search","offline","prepare","cover","list"}) do
+        g[key] = function() taps.detail = key end
+    end
+    g:paintTo(bb)
+    return g
+end
+for _, test in ipairs({
+    {.1,.05,"back"}, {.90,.05,"list"}, {.25,.71,"catalog"}, {.75,.71,"search"},
+    {.25,.80,"offline"}, {.75,.80,"prepare"}, {.5,.92,"read"},
+    {.25,.80,"cover",true}, {.5,.92,"read",true},
+}) do
+    taps.detail = nil
+    tap(detail(test[4]),test[1],test[2])
+    assert(taps.detail == test[3], "wrong detail action: "..test[3])
+end
+assert(labels["联网获取目录并开始阅读"] and labels["继续阅读"] and labels["已缓存 2 章"])
+assert(freed == images)
 io.open=original_open
 print("cover grid tests passed")
