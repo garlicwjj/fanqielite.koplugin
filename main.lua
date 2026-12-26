@@ -860,8 +860,8 @@ function FanqieLite:show_qr_import_status()
             .. "不会向账号写入阅读进度，也不会下载整本书。\n\n"
             .. "二维码、Cookie 和 Token 只在内存中短暂使用，不写入设置、缓存或日志；"
             .. "读取结束后会尝试调用官方退出。扫码失败、取消或超时不会改变本地书架。\n\n"
-            .. "二维码约 60 秒有效。请用番茄小说 App 扫码并在手机上确认，"
-            .. "Kindle 会自动继续。点按屏幕可取消。是否开始？",
+            .. "用番茄小说 App 扫码，在手机上确认后等待书架预览。"
+            .. "点按二维码页面会取消；只有点“导入”才会保存书目。",
         cancel_text = _("暂不使用"),
         ok_text = _("显示二维码"),
         ok_callback = function() self:start_qr_import() end,
@@ -949,7 +949,9 @@ function FanqieLite:apply_qr_import(run_id)
     end
     self.qr_session:complete_commit(run_id, true)
     self:info("扫码导入完成：新增 " .. tostring(added) .. " 本，更新 "
-        .. tostring(updated) .. " 本。\n\n账号登录未保存；首次打开新书时需要联网获取目录。", 6)
+        .. tostring(updated) .. " 本。\n\n未保留登录状态。"
+        .. (added > 0 and "请在本地书架点选新书，再选“联网获取目录并开始阅读”。"
+            or "本机阅读进度已保留。"), 6)
     UIManager:nextTick(function() self:show_home() end)
 end
 
@@ -1355,6 +1357,7 @@ function FanqieLite:show_home()
             text = _("查找本地书架（不联网）"),
             callback = function() self:prompt_local_search() end,
         }
+        items[#items + 1] = onboarding[3]
         for _, book in ipairs(Library.sorted(self.library)) do
             local book_id = book.id
             local author = book.author ~= "" and (" · " .. book.author) or ""
@@ -1363,7 +1366,7 @@ function FanqieLite:show_home()
                 callback = function() self:show_book(book_id) end,
             }
         end
-        for index = 2, #onboarding do items[#items + 1] = onboarding[index] end
+        items[#items + 1] = onboarding[2]
     else
         for _, item in ipairs(onboarding) do items[#items + 1] = item end
         items[#items + 1] = {

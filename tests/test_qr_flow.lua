@@ -110,6 +110,7 @@ assert(#plugin.library.books == 1 and plugin.library.books[1].title == "扫码�
 assert(plugin.library.books[1].imported_progress.chapter_id == "7134567890123456701")
 assert(plugin.qr_session:status().state == "done")
 assert(info_message:find("扫码导入完成", 1, true))
+assert(info_message:find("联网获取目录并开始阅读", 1, true))
 assert(home_calls == 1, "successful import did not return to the local bookshelf")
 
 print("QR flow tests passed")
