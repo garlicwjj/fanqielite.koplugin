@@ -29,7 +29,7 @@ local Storage = require("fanqielite.storage")
 
 local FanqieLite = WidgetContainer:extend{
     name = "fanqielite",
-    plugin_version = "0.2.0-beta.1",
+    plugin_version = "0.2.0-beta.2-dev",
     is_doc_only = false,
 }
 
@@ -1309,81 +1309,93 @@ function FanqieLite:prompt_chapter_search(book_id)
     dialog:onShowKeyboard()
 end
 
+local function shelf_row(self, book)
+    local progress = "待获取目录"
+    if #book.chapters > 0 then
+        progress = book_has_progress(book) and (book.current_index .. " / " .. #book.chapters)
+            or ("未读 · " .. #book.chapters .. " 章")
+    end
+    local author = book.author ~= "" and (" · " .. book.author) or ""
+    local id = book.id
+    return {
+        text = book.title .. author, mandatory = progress, mandatory_dim = true,
+        callback = function() self:show_book(id) end,
+    }
+end
+
+function FanqieLite:show_shelf_actions(title, actions)
+    actions[#actions + 1] = {
+        text = _("返回我的本地书架"), callback = function() self:show_home() end,
+    }
+    UIManager:show(Menu:new{ title = title, item_table = actions, is_borderless = true })
+end
+
 function FanqieLite:show_home()
     local sort_names = { recent = "最近阅读", title = "书名", added = "最近添加" }
+    local sort_name = sort_names[self.library.sort] or sort_names.recent
+    local count = #self.library.books
     local settings = { text = _("设置与数据"), callback = function() self:show_settings() end }
-    local onboarding = {
-        { text = _("搜索或添加一本书（推荐）"), callback = function() self:prompt_book() end },
-        {
-            text = _("从文件导入书架"),
-            callback = function() self:choose_import_file() end,
-        },
-        {
-            text = _("扫码导入我的番茄书架（实验性）"),
-            callback = function() self:show_qr_import_status() end,
-        },
+    local add = {
+        { text = _("搜索或添加一本书（推荐）"), bold = true, callback = function() self:prompt_book() end },
+        { text = _("从文件导入书架"), callback = function() self:choose_import_file() end },
+        { text = _("扫码导入我的番茄书架（实验性）"), callback = function() self:show_qr_import_status() end },
     }
     local items = {}
-    if #self.library.books > 0 then
-        local recent = Library.sorted({ sort = "recent", books = self.library.books })[1]
-        if recent then
-            if #recent.chapters > 0 then
-                local current_index = recent.current_index
-                local action = book_has_progress(recent) and "继续阅读" or "开始阅读"
-                items[#items + 1] = {
-                    text = action .. "：《" .. recent.title .. "》（第 "
-                        .. tostring(current_index) .. " 章）",
-                    callback = function()
-                        self:open_chapter(recent.id, current_index)
-                    end,
-                }
-                if current_index < #recent.chapters then
-                    local next_index = current_index + 1
-                    items[#items + 1] = {
-                        text = "下一章（第 " .. tostring(next_index) .. " 章）",
-                        callback = function() self:open_chapter(recent.id, next_index) end,
-                    }
-                end
-                if current_index > 1 then
-                    local previous_index = current_index - 1
-                    items[#items + 1] = {
-                        text = "上一章（第 " .. tostring(previous_index) .. " 章）",
-                        callback = function() self:open_chapter(recent.id, previous_index) end,
-                    }
-                end
-            else
-                items[#items + 1] = {
-                    text = "打开：《" .. recent.title .. "》（待获取目录）",
-                    callback = function() self:show_book(recent.id) end,
-                }
-            end
-        end
-        items[#items + 1] = {
-            text = "排序：" .. (sort_names[self.library.sort] or sort_names.recent),
-            callback = function() self:show_sort_menu() end,
-        }
-        -- Keep the common add path on the first page even when the shelf grows.
-        items[#items + 1] = onboarding[1]
-        items[#items + 1] = {
-            text = _("查找本地书架（不联网）"),
-            callback = function() self:prompt_local_search() end,
-        }
-        items[#items + 1] = onboarding[3]
+    if count == 0 then
+        items = add
         items[#items + 1] = settings
-        for _, book in ipairs(Library.sorted(self.library)) do
-            local book_id = book.id
-            local author = book.author ~= "" and (" · " .. book.author) or ""
-            items[#items + 1] = {
-                text = book.title .. author .. shelf_progress_label(book),
-                callback = function() self:show_book(book_id) end,
+    else
+        local books = Library.sorted(self.library)
+        local reading, index = self:current_reader_chapter()
+        local recent = reading or (self.library.sort == "recent" and books[1]
+            or Library.sorted({ sort = "recent", books = self.library.books })[1])
+        local current = index or recent.current_index
+        if #recent.chapters > 0 then
+            local action = (reading or book_has_progress(recent)) and "继续阅读" or "开始阅读"
+            items[1] = {
+                text = action .. "  " .. recent.title, bold = true,
+                mandatory = "第 " .. current .. " 章",
+                callback = function() self:open_chapter(recent.id, current) end,
+            }
+            -- Only offer adjacent chapters for the verified open document.
+            if reading then
+                for _, offset in ipairs({ 1, -1 }) do
+                    local target = current + offset
+                    if reading.chapters[target] then
+                        items[#items + 1] = {
+                            text = offset == 1 and "下一章" or "上一章",
+                            mandatory = "第 " .. target .. " 章",
+                            callback = function() self:open_chapter(reading.id, target) end,
+                        }
+                    end
+                end
+            end
+        else
+            items[1] = {
+                text = "打开  " .. recent.title, bold = true, mandatory = "待获取目录",
+                callback = function() self:show_book(recent.id) end,
             }
         end
-        items[#items + 1] = onboarding[2]
-    else
-        for _, item in ipairs(onboarding) do items[#items + 1] = item end
-        items[#items + 1] = settings
+        items[#items + 1] = {
+            text = _("添加书籍"), mandatory = _("搜索 · 扫码 · 文件"),
+            callback = function() self:show_shelf_actions(_("添加书籍"), { add[1], add[2], add[3] }) end,
+        }
+        items[#items + 1] = {
+            text = _("查找与管理"), mandatory = _("查找 · 排序 · 设置"),
+            callback = function()
+                self:show_shelf_actions(_("查找与管理"), {
+                    { text = _("查找本地书架（不联网）"), callback = function() self:prompt_local_search() end },
+                    { text = _("排序"), mandatory = sort_name, callback = function() self:show_sort_menu() end },
+                    settings,
+                })
+            end,
+        }
+        for _, book in ipairs(books) do items[#items + 1] = shelf_row(self, book) end
     end
-    UIManager:show(Menu:new{ title = _("我的本地书架"), item_table = items, is_borderless = true })
+    UIManager:show(Menu:new{
+        title = _("我的本地书架"), item_table = items, is_borderless = true,
+        subtitle = count == 0 and "从第一本书开始" or (count .. " 本  ·  " .. sort_name),
+    })
 end
 
 local function cache_ahead_summary(downloaded, existing)
@@ -1649,7 +1661,7 @@ function FanqieLite:show_book(book_id)
         text = _("返回我的本地书架"), callback = function() self:show_home() end,
     }
     UIManager:show(Menu:new{
-        title = book.title .. (book.author ~= "" and ("\n" .. book.author) or ""),
+        title = book.title, subtitle = book.author ~= "" and book.author or nil,
         item_table = items, is_borderless = true,
     })
 end

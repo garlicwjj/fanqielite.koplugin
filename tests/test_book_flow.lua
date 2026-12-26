@@ -90,7 +90,7 @@ local plugin = setmetatable({
 }, { __index = FanqieLite })
 
 plugin:show_book(book_id)
-assert(shown and shown.title == "详情页测试书\n测试作者", "book details did not open")
+assert(shown and shown.title == "详情页测试书" and shown.subtitle == "测试作者", "book details did not open")
 assert(save_calls == 0, "merely viewing book details rewrote persistent settings")
 assert(plugin.active_book_id == other_book_id,
     "merely viewing book details changed the persisted legacy active book")

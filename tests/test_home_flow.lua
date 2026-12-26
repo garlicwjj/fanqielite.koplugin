@@ -171,41 +171,26 @@ plugin.open_chapter = function(_, book_id, index)
 end
 plugin.show_book = function(_, book_id) selected_id = book_id end
 plugin:show_home()
-assert(shown.item_table[1].text == "继续阅读：《B 最近阅读》（第 2 章）",
-    "non-empty home does not lead with the most recently read book")
+assert(shown.item_table[1].bold and shown.item_table[1].text == "继续阅读  B 最近阅读")
+assert(shown.item_table[1].mandatory == "第 2 章" and shown.subtitle == "2 本  ·  书名")
 shown.item_table[1].callback()
-assert(opened_id == recent_id and opened_index == 2,
-    "home primary action did not directly continue the recent chapter")
-assert(shown.item_table[2].text == "下一章（第 3 章）",
-    "home did not expose one-tap next-chapter navigation")
-plugin.library.books[2].current_index = 1
-shown.item_table[2].callback()
-assert(opened_id == recent_id and opened_index == 3,
-    "home next-chapter action did not retain its rendered target")
-assert(shown.item_table[3].text == "上一章（第 1 章）",
-    "home did not expose one-tap previous-chapter navigation")
-plugin.library.books[2].current_index = 3
-shown.item_table[3].callback()
-assert(opened_id == recent_id and opened_index == 1,
-    "home previous-chapter action did not retain its rendered target")
-plugin.library.books[2].current_index = 2
-assert(shown.item_table[4].text == "排序：书名", "sort control did not follow reading actions")
-assert(shown.item_table[5].text == "搜索或添加一本书（推荐）",
-    "non-empty bookshelf buried its primary add action below the book rows")
-assert(shown.item_table[6].text == "查找本地书架（不联网）",
-    "non-empty bookshelf did not expose local-only lookup")
-assert(shown.item_table[7].text == "扫码导入我的番茄书架（实验性）",
-    "QR import must be accessible before a long list of books")
-assert(shown.item_table[8].text == "设置与数据", "settings buried below books")
-assert(shown.item_table[9].text == "A 未读书  [未开始 · 共 1 章]",
-    "unread bookshelf row looked like an existing reading position")
-assert(shown.item_table[10].text:find("[2/3]", 1, true),
-    "read bookshelf row lost its current chapter progress")
-shown.item_table[9].callback()
-assert(selected_id == unread_id, "book row no longer opens its details")
-assert(shown.item_table[11].text == "从文件导入书架", "visible file import missing below books")
-
-local sort_item = shown.item_table[4]
+assert(opened_id == recent_id and opened_index == 2)
+local home = shown
+assert(#home.item_table == 5 and home.item_table[4].text == "A 未读书")
+assert(home.item_table[4].mandatory == "未读 · 1 章")
+assert(home.item_table[5].mandatory == "2 / 3")
+home.item_table[4].callback()
+assert(selected_id == unread_id)
+home.item_table[2].callback()
+assert(shown.item_table[2].text == "从文件导入书架")
+assert(shown.item_table[3].text == "扫码导入我的番茄书架（实验性）")
+shown.item_table[4].callback()
+assert(shown.title == "我的本地书架")
+home.item_table[3].callback()
+assert(shown.item_table[1].text == "查找本地书架（不联网）")
+assert(shown.item_table[3].text == "设置与数据")
+local sort_item = shown.item_table[2]
+assert(sort_item.mandatory == "书名")
 sort_item.callback()
 assert(shown.title == "选择书架排序", "sort control did not open a direct choice menu")
 assert(#shown.item_table == 4, "sort menu did not expose all three modes and a return action")
@@ -231,7 +216,7 @@ plugin.library = { version = 1, sort = "recent", books = {{
 }} }
 opened_id, opened_index = nil, nil
 plugin:show_home()
-assert(shown.item_table[1].text == "开始阅读：《尚未开始》（第 1 章）",
+assert(shown.item_table[1].text == "开始阅读  尚未开始" and shown.item_table[1].mandatory == "第 1 章",
     "unread book was incorrectly presented as continued reading")
 shown.item_table[1].callback()
 assert(opened_id == unread_id and opened_index == 1,
@@ -245,20 +230,28 @@ local boundary_book = {
     }, current_index = 1, last_opened_at = 900,
 }
 plugin.library = { version = 1, sort = "recent", books = { boundary_book } }
+plugin.current_reader_chapter = function() return boundary_book, boundary_book.current_index end
 plugin:show_home()
-assert(shown.item_table[2].text == "下一章（第 2 章）",
+assert(shown.item_table[2].text == "下一章" and shown.item_table[2].mandatory == "第 2 章",
     "first chapter did not expose its valid next target")
-assert(shown.item_table[3].text == "排序：最近阅读",
+assert(shown.item_table[3].text == "添加书籍",
     "first chapter exposed an invalid previous action")
 shown.item_table[2].callback()
 assert(opened_id == recent_id and opened_index == 2,
     "first chapter next action did not capture its target")
 
-boundary_book.current_index = 3
+boundary_book.current_index = 2
 plugin:show_home()
-assert(shown.item_table[2].text == "上一章（第 2 章）",
+assert(shown.item_table[2].mandatory == "第 3 章" and shown.item_table[3].mandatory == "第 1 章")
+boundary_book.current_index = 3
+shown.item_table[3].callback()
+assert(opened_index == 1)
+shown.item_table[2].callback()
+assert(opened_index == 3)
+plugin:show_home()
+assert(shown.item_table[2].text == "上一章" and shown.item_table[2].mandatory == "第 2 章",
     "last chapter did not expose its valid previous target")
-assert(shown.item_table[3].text == "排序：最近阅读",
+assert(shown.item_table[3].text == "添加书籍",
     "last chapter exposed an invalid next action")
 shown.item_table[2].callback()
 assert(opened_id == recent_id and opened_index == 2,
@@ -268,9 +261,10 @@ plugin.library = { version = 1, sort = "recent", books = {{
     id = unread_id, title = "等待目录", author = "", chapters = {},
     current_index = 1, last_opened_at = 0,
 }} }
+plugin.current_reader_chapter = nil
 selected_id = nil
 plugin:show_home()
-assert(shown.item_table[1].text == "打开：《等待目录》（待获取目录）",
+assert(shown.item_table[1].text == "打开  等待目录" and shown.item_table[1].mandatory == "待获取目录",
     "book without a directory was presented as directly readable")
 shown.item_table[1].callback()
 assert(selected_id == unread_id, "pending-directory action did not open safe book details")

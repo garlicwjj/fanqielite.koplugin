@@ -111,7 +111,7 @@ assert(info_message:find("已加入《首本测试书》", 1, true),
 assert(info_message:find("请选择“开始阅读”", 1, true),
     "successful first add did not explain the next action")
 assert(#plugin.library.books == 1, "successful first add did not update the local bookshelf")
-assert(shown.title == "首本测试书\n测试作者", "successful first add did not open book details")
+assert(shown.title == "首本测试书" and shown.subtitle == "测试作者", "successful first add did not open book details")
 assert(shown.item_table[1].text == "开始阅读（第 1 章）",
     "freshly added book was incorrectly presented as continued reading")
 
