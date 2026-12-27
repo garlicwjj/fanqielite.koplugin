@@ -21,6 +21,7 @@ local Export = require("fanqielite.export")
 local EphemeralSession = require("fanqielite.ephemeral_session")
 local Import = require("fanqielite.import")
 local Library = require("fanqielite.library")
+local Local = require("fanqielite.localbooks")
 local NetworkTask = require("fanqielite.networktask")
 local Parser = require("fanqielite.parser")
 local Persistence = require("fanqielite.persistence")
@@ -29,7 +30,7 @@ local Storage = require("fanqielite.storage")
 
 local FanqieLite = WidgetContainer:extend{
     name = "fanqielite",
-    plugin_version = "0.2.0-beta.2-catalog",
+    plugin_version = "0.2.0-beta.2-local",
     is_doc_only = false,
 }
 
@@ -54,6 +55,7 @@ local function book_has_progress(book)
 end
 
 local function shelf_progress_label(book)
+    if book.local_path then return "  [" .. book.format .. "]" end
     if #book.chapters == 0 then return "  [待获取目录]" end
     if book_has_progress(book) then
         return "  [" .. tostring(book.current_index) .. "/" .. tostring(#book.chapters) .. "]"
@@ -139,6 +141,7 @@ function FanqieLite:init()
         and Persistence.copy(self.settings.data) or nil
     local unsafe_loaded_settings = Persistence.has_sensitive_fields(loaded_settings)
     self.storage = Storage:new()
+    self.local_files = Local.load(self.settings:readSetting("local_files"))
     self.qr_session = EphemeralSession.new()
     local changed
     self.library, changed = Library.load(
@@ -148,8 +151,8 @@ function FanqieLite:init()
         self.settings:readSetting("current_index"))
     self.active_book_id = self.settings:readSetting("active_book_id")
     if not Library.find(self.library, self.active_book_id) then
+        if self.active_book_id or self.library.books[1] then changed = true end
         self.active_book_id = self.library.books[1] and self.library.books[1].id or nil
-        changed = true
     end
     local normalized_settings = self:state_table()
     if loaded_settings and not Persistence.equal(loaded_settings, normalized_settings) then
@@ -437,6 +440,7 @@ end
 
 function FanqieLite:state_table()
     local state = { library = Persistence.copy(self.library) }
+    if self.local_files and #self.local_files>0 then state.local_files=Local.load(self.local_files) end
     if self.active_book_id then state.active_book_id = self.active_book_id end
     -- Keep the 0.1.0 fields in sync so downgrading does not lose the active book.
     local active = self:active_book()
@@ -454,6 +458,7 @@ end
 
 function FanqieLite:restore_persisted_state()
     self.settings.data = Persistence.copy(self.persisted_settings)
+    self.local_files = Local.load(self.settings:readSetting("local_files"))
     self.library = Library.load(
         self.settings:readSetting("library"),
         self.settings:readSetting("book"),
@@ -652,7 +657,7 @@ function FanqieLite:load_book(input)
     if not saved then raise_user_error(state_err) end
     local reading_action = book_has_progress(record) and "继续阅读" or "开始阅读"
     self:info("已加入《" .. record.title .. "》\n共 " .. tostring(#record.chapters)
-        .. " 章\n\n正在打开书籍页，请选择“" .. reading_action .. "”。", 4)
+        .. " 章，仅可读官网公开章节。\n\n正在打开书籍页，请选择“" .. reading_action .. "”。", 4)
     UIManager:nextTick(function() self:show_book(record.id) end)
 end
 
@@ -703,7 +708,7 @@ function FanqieLite:prompt_book()
     local dialog
     dialog = InputDialog:new{
         title = _("搜索或添加一本书"),
-        description = _("推荐粘贴番茄官网书籍链接；也可输入书名或作者名搜索（官网可能要求验证）。"),
+        description = _("仅支持官网公开章节，能读首章不代表全书可读。\n推荐粘贴番茄官网书籍链接，或搜书名、作者（官网可能要求验证）。"),
         input_hint = _("官网链接、书名或作者名"),
         buttons = {{
             { text = _("取消"), callback = function() UIManager:close(dialog) end },
@@ -829,7 +834,7 @@ function FanqieLite:prompt_local_search()
             { text = _("查找"), is_enter_default = true, callback = function()
                 local value = dialog:getInputText()
                 UIManager:close(dialog)
-                local results, query_or_err = Library.search(self.library, value)
+                local results, query_or_err = Library.search(Local.view(self.library, self.local_files), value)
                 if not results then self:info(query_or_err); return end
                 if #results == 0 then
                     self:show_empty_local_search(query_or_err)
@@ -948,6 +953,7 @@ function FanqieLite:start_qr_import()
                 .. "新增 " .. tostring(new_count) .. " 本，更新 "
                 .. tostring(update_count) .. " 本。\n" .. progress_note
                 .. "\n已有目录、章节缓存和本机阅读进度不会被覆盖。"
+                .. "\n只导入书目，不会获得 App 内的章节阅读权限。"
                 .. "\n保存后自动从官网补齐缺失封面，每批最多 8 张，点按可停止。"
                 .. logout_note .. "\n\n是否导入本地书架？",
             cancel_text = _("取消导入"),
@@ -1085,7 +1091,7 @@ function FanqieLite:prepare_file_import(path)
         flush_events_on_show = true,
         text = "文件格式验证通过，未发现 Cookie、Token、手机号等凭证字段。\n\n"
             .. "新增 " .. tostring(new_count) .. " 本，更新 " .. tostring(update_count) .. " 本。\n"
-            .. "已有目录、缓存和本地阅读进度不会被覆盖。是否导入？",
+            .. "仅可读官网公开章节，导入不解锁正文。\n已有目录、缓存和本地阅读进度不会被覆盖。是否导入？",
         ok_text = _("导入"),
         ok_callback = function() self:apply_file_import(path, books) end,
     })
@@ -1112,6 +1118,10 @@ end
 
 function FanqieLite:prepare_local_export()
     if #self.library.books == 0 then
+        if self.local_files and #self.local_files>0 then
+            self:info("JSON 只导出番茄书目，本机 EPUB 和 TXT 请直接备份原文件。")
+            return
+        end
         self:info("本地书架为空，没有可导出的书籍。")
         return
     end
@@ -1123,6 +1133,7 @@ function FanqieLite:prepare_local_export()
         flush_events_on_show = true,
         text = "将 " .. tostring(#self.library.books) .. " 本书导出到 Kindle 用户盘根目录：\n\n"
             .. Import.FILENAME .. "\n\n"
+            .. "不导出本机 EPUB、TXT 或其路径。\n"
             .. (existing and "同名文件已存在，确认后会安全替换。\n\n" or "")
             .. "文件只含书名、作者、封面地址和章节进度，不含 Cookie、Token、手机号、正文或缓存。"
             .. "连接电脑后可以读取此文件。是否继续？",
@@ -1408,6 +1419,94 @@ function FanqieLite:prompt_chapter_search(book_id)
     dialog:onShowKeyboard()
 end
 
+function FanqieLite:choose_local_file(replace)
+    UIManager:show(PathChooser:new{
+        title = replace and _("长按文件重新关联") or _("长按 EPUB 或 TXT 加入书架"),
+        path = Device.home_dir, select_file = true, select_directory = false,
+        file_filter = function(name) return Local.format(name) ~= nil end,
+        onConfirm = function(path)
+            UIManager:tickAfterNext(function()
+                local relative = Local.relative(Device.home_dir,path)
+                if not Local.resolve(Device.home_dir,relative) then
+                    self:info("请在 Kindle 用户盘选择非空 EPUB 或 TXT，建议放在 documents 文件夹。")
+                    return
+                end
+                self.local_files = self.local_files or {}
+                local existing=Local.find(self.local_files,relative)
+                if replace and relative~=replace.path then
+                    if existing then self:info("所选文件已在书架中，原记录未改变。"); return end
+                    if Local.find(self.local_files,replace.path)~=replace then
+                        self:info("书架已变化，请重新选择。"); return
+                    end
+                    replace.path,replace.last_opened_at=relative,0
+                    local saved,err=self:save_state()
+                    if not saved then self:info(err); return end
+                elseif not existing then
+                    if #self.local_files>=Local.LIMIT then self:info("本机书目已满，请先移除不用的记录。"); return end
+                    self.local_files[#self.local_files+1]={path=relative,added_at=os.time(),last_opened_at=0}
+                    local saved,err=self:save_state()
+                    if not saved then self:info(err); return end
+                end
+                self.cover_page=1
+                self:show_local_file(relative)
+            end)
+        end,
+    })
+end
+
+-- ReaderReady runs on the new reader instance, not the departing file manager.
+function FanqieLite:onReaderReady()
+    if not self.local_files or #self.local_files==0 then return end
+    local file=self.ui and self.ui.document and self.ui.document.file
+    local relative=Local.relative(Device.home_dir,file)
+    local item=relative and Local.find(self.local_files,relative)
+    if item and Local.resolve(Device.home_dir,relative)==file then
+        item.last_opened_at=os.time()
+        local saved,err=self:save_state()
+        if not saved then UIManager:nextTick(function() self:info(err) end) end
+    end
+end
+
+function FanqieLite:open_local_file(relative)
+    if not Local.find(self.local_files,relative) then self:info("此文件已从书架移除。"); return end
+    local file=Local.resolve(Device.home_dir,relative)
+    if not file then self:show_local_file(relative); return end
+    if self.ui and self.ui.document and self.ui.document.file==file then return end
+    local ok,result=pcall(FileManager.openFile,self.ui,file)
+    if not ok or result==false then self:info("KOReader 无法打开此文件，请检查格式或文件是否完整。") end
+end
+
+function FanqieLite:show_local_file(relative)
+    local item=Local.find(self.local_files,relative)
+    if not item then self:info("此文件已从书架移除。"); return end
+    local available=Local.resolve(Device.home_dir,relative)
+    local actions={
+        { text=available and (item.last_opened_at>0 and "继续阅读" or "开始阅读") or "文件不可用，重新选择",
+          bold=true,mandatory=Local.format(relative),callback=function()
+              if available then self:open_local_file(relative) else self:choose_local_file(item) end
+          end },
+        { text="从书架移除",mandatory="保留原文件",callback=function()
+            UIManager:show(ConfirmBox:new{
+                flush_events_on_show=true,
+                text="只移除这条书架记录？\n"..relative.."\n\n原文件与 KOReader 阅读位置都会保留。",
+                cancel_text=_("取消"),ok_text=_("移除"),
+                cancel_callback=function() self:show_local_file(relative) end,
+                ok_callback=function()
+                    local current,index=Local.find(self.local_files,relative)
+                    if current~=item then self:info("书架已变化，请重新选择。"); return end
+                    table.remove(self.local_files,index)
+                    local saved,err=self:save_state()
+                    if not saved then self:info(err); return end
+                    self:show_home()
+                end,
+            })
+        end },
+        { text=_("返回我的本地书架"),callback=function() self:show_home() end },
+    }
+    UIManager:show(Menu:new{title=relative:match("[^/]+$"),subtitle=relative:match("^(.+)/") or "本机文件",
+        item_table=actions,is_borderless=true})
+end
+
 local function shelf_row(self, book)
     local progress = "待获取目录"
     if #book.chapters > 0 then
@@ -1417,7 +1516,7 @@ local function shelf_row(self, book)
     local author = book.author ~= "" and (" · " .. book.author) or ""
     local id = book.id
     return {
-        text = book.title .. author, mandatory = progress, mandatory_dim = true,
+        text = book.title .. author, mandatory = book.format or progress, mandatory_dim = true,
         callback = function() self:show_book(id) end,
     }
 end
@@ -1432,12 +1531,14 @@ end
 function FanqieLite:show_home(force_list)
     local sort_names = { recent = "最近阅读", title = "书名", added = "最近添加" }
     local sort_name = sort_names[self.library.sort] or sort_names.recent
-    local count = #self.library.books
+    local view = Local.view(self.library, self.local_files)
+    local count = #view.books
     local settings = { text = _("设置与数据"), callback = function() self:show_settings() end }
     local add = {
         { text = _("搜索或添加一本书（推荐）"), bold = true, callback = function() self:prompt_book() end },
         { text = _("从文件导入书架"), callback = function() self:choose_import_file() end },
         { text = _("扫码导入我的番茄书架（实验性）"), callback = function() self:show_qr_import_status() end },
+        { text = _("添加本机文件"), mandatory = "EPUB / TXT", callback = function() self:choose_local_file() end },
     }
     local items = {}
     if count == 0 then
@@ -1450,17 +1551,24 @@ function FanqieLite:show_home(force_list)
             text = _("第一次使用？"),
             callback = function()
                 self:info("先读一本\n搜索书名或粘贴官网书籍链接，选择书籍后点「开始阅读」。\n\n"
+                    .. "已有本机书籍\n选择「添加本机文件」，长按 EPUB 或 TXT 加入书架，无需联网。\n\n"
                     .. "已有番茄书架\n用番茄小说 App 扫码，确认导入后点封面获取目录。仅支持官网公开章节，进度保存在本机。\n\n"
                     .. "怎么切章？\n阅读时点屏幕上方 → 工具 → 番茄小说，选择下一章或预载下一章。")
             end,
         }
     else
-        local books = Library.sorted(self.library)
+        local books = Library.sorted(view)
         local reading, index = self:current_reader_chapter()
         local recent = reading or (self.library.sort == "recent" and books[1]
-            or Library.sorted({ sort = "recent", books = self.library.books })[1])
+            or Library.sorted({ sort = "recent", books = view.books })[1])
         local current = index or recent.current_index
-        if #recent.chapters > 0 then
+        if recent.local_path then
+            items[1] = {
+                text = (book_has_progress(recent) and "继续阅读  " or "开始阅读  ") .. recent.title,
+                bold = true, mandatory = "本机 · " .. recent.format,
+                callback = function() self:open_local_file(recent.local_path) end,
+            }
+        elseif #recent.chapters > 0 then
             local action = (reading or book_has_progress(recent)) and "继续阅读" or "开始阅读"
             items[1] = {
                 text = action .. "  " .. recent.title, bold = true,
@@ -1505,18 +1613,21 @@ function FanqieLite:show_home(force_list)
         end
         items[#items + 1] = {
             text = _("添加书籍"), mandatory = _("搜索 · 扫码 · 文件"),
-            callback = function() self:show_shelf_actions(_("添加书籍"), { add[1], add[2], add[3] }) end,
+            callback = function() self:show_shelf_actions(_("添加书籍"), { add[1], add[2], add[3], add[4] }) end,
         }
         items[#items + 1] = {
             text = _("查找与管理"), mandatory = _("查找 · 排序 · 设置"),
             callback = function()
-                self:show_shelf_actions(_("查找与管理"), {
+                local actions = {
                     { text = _("查找本地书架（不联网）"), callback = function() self:prompt_local_search() end },
                     { text = _("排序"), mandatory = sort_name, callback = function() self:show_sort_menu() end },
-                    { text = _("补齐缺失封面"), mandatory = _("联网"),
-                        callback = function() fill_covers(self) end },
-                    settings,
-                })
+                }
+                if #self.library.books>0 then
+                    actions[#actions+1] = { text = _("补齐缺失封面"), mandatory = _("联网"),
+                        callback = function() fill_covers(self) end }
+                end
+                actions[#actions+1] = settings
+                self:show_shelf_actions(_("查找与管理"), actions)
             end,
         }
         local can_grid = not reading and Device.screen and Device.isTouchDevice
@@ -1789,6 +1900,9 @@ function FanqieLite:update_cover(book_id)
 end
 
 function FanqieLite:show_book(book_id, plain)
+    if type(book_id)=="string" and book_id:sub(1,6)=="local:" then
+        return self:show_local_file(book_id:sub(7))
+    end
     local book = Library.find(self.library, book_id)
     if not book then self:info("这本书已不在本地书架中"); return end
     local cached_count = self:safe_cached_count(book.id)

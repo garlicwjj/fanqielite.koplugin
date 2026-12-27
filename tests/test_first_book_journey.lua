@@ -98,6 +98,7 @@ assert(shown.item_table[3].text:find("实验性", 1, true),
     "first-use journey did not identify the experimental QR path")
 
 shown.item_table[1].callback()
+assert(shown.description:find("能读首章不代表全书可读",1,true))
 assert(shown.title == "搜索或添加一本书", "recommended entry did not open the input dialog")
 assert(shown.description:find("推荐粘贴番茄官网书籍链接", 1, true),
     "input dialog did not explain the most reliable path")

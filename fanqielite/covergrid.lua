@@ -122,13 +122,14 @@ function Grid:draw(bb)
                 rect(x+coverW*.36,y+coverH*.69,coverW*.28,stroke,ink)
                 return
             end
-            label("FANQIE   /   "..string.format("%02d",index),x+coverW*.14,y+coverH*.13,coverW*.80,12,false,ink)
+            label((book.format or "FANQIE").."   /   "..string.format("%02d",index),x+coverW*.14,y+coverH*.13,coverW*.80,12,false,ink)
             rect(x+coverW*.14,y+coverH*.22,coverW*.22,stroke*2,ink)
             label(book.title,x+coverW*.14,y+coverH*.44,coverW*.8,19,true,ink)
             label(book.author or "",x+coverW*.14,y+coverH*.84,coverW*.8,13,false,ink)
         end
     end
     local function bar(book,x,y,width)
+        if book.local_path then return book.format .. " · " .. (book.last_opened_at>0 and "已打开" or "未读") end
         local n = #book.chapters
         local started = n > 0 and ((book.last_opened_at or 0) > 0 or book.imported_progress ~= nil)
         rect(x,y,width,stroke*3,BB.COLOR_GRAY_B)
@@ -138,6 +139,7 @@ function Grid:draw(bb)
         return n == 0 and "待获取目录" or (started and (book.current_index.." / "..n.." 章") or "未读")
     end
     local function chapter(book)
+        if book.local_path then return "本机 · " .. book.format end
         local entry = book.chapters[book.current_index]
         if not entry then return "待获取目录" end
         local title = entry.title or ""

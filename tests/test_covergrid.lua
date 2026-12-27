@@ -127,5 +127,14 @@ for _,size in ipairs({{600,800},{1072,1448}}) do
     tap(settings,.4,.525)
     assert(taps.setting==4 and freed==images)
 end
+local mixed=make(2)
+local local_book={id="local:documents/example.epub",title="本机示例",local_path="documents/example.epub",
+    format="EPUB",author="本机文件",chapters={},last_opened_at=1}
+mixed.books[2]=local_book
+mixed.featured=local_book
+mixed:paintTo(bb)
+assert(labels["EPUB   /   02"] and labels["EPUB · 已打开"] and labels["本机 · EPUB"])
+tap(mixed,.75,.40)
+assert(taps.book==local_book.id and freed==images)
 io.open=original_open
 print("cover grid tests passed")
