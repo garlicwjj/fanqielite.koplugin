@@ -42,4 +42,34 @@ local data, reason = Cover.fetch(id)
 assert(not data and not reason:find("private"))
 assert(not Cover.valid(png .. png))
 assert(not Cover.valid(png:sub(1,24)..string.rep("x",524288)..png:sub(-12)))
+local books, imported, written = {}, {}, {}
+for i=1,12 do
+    books[i]={id=tostring(10000000000+i)}
+    if i>1 then imported[#imported+1]=books[i] end
+end
+local storage = {
+    cover_missing=function(_,key) return key~=books[2].id and not written[key] end,
+    write_cover=function(_,key,bytes,missing)
+        assert(bytes==png and missing and not written[key])
+        written[key]=true
+        return true
+    end,
+}
+local queue = Cover.pending(storage,books,imported)
+assert(#queue.ids==10 and queue.ids[1]==books[3].id)
+local function eligible() return true end
+Cover.fetch=function(key)
+    if key==books[4].id then return nil,"bad image" end
+    return png
+end
+assert(Cover.batch(storage,queue,eligible)=="more" and queue.saved==7)
+assert(Cover.batch(storage,queue,eligible)=="done" and queue.saved==9)
+assert(not written[books[4].id] and written[books[12].id])
+written={}
+queue=Cover.pending(storage,books,imported)
+Cover.fetch=function() return nil,"failed" end
+assert(Cover.batch(storage,queue,eligible)=="failed" and queue.next_index==3)
+Cover.fetch=function() return png end
+storage.write_cover=function() return nil end
+assert(Cover.batch(storage,queue,eligible)=="storage" and queue.saved==0)
 print("cover tests passed")

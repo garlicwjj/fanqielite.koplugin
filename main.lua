@@ -29,7 +29,7 @@ local Storage = require("fanqielite.storage")
 
 local FanqieLite = WidgetContainer:extend{
     name = "fanqielite",
-    plugin_version = "0.2.0-beta.2-polish",
+    plugin_version = "0.2.0-beta.2-covers",
     is_doc_only = false,
 }
 
@@ -948,6 +948,7 @@ function FanqieLite:start_qr_import()
                 .. "新增 " .. tostring(new_count) .. " 本，更新 "
                 .. tostring(update_count) .. " 本。\n" .. progress_note
                 .. "\n已有目录、章节缓存和本机阅读进度不会被覆盖。"
+                .. "\n保存后自动从官网补齐缺失封面，每批最多 8 张，点按可停止。"
                 .. logout_note .. "\n\n是否导入本地书架？",
             cancel_text = _("取消导入"),
             ok_text = _("导入"),
@@ -957,6 +958,56 @@ function FanqieLite:start_qr_import()
             ok_callback = function() self:apply_qr_import(run_id) end,
         })
     end)
+end
+
+-- This is deliberately separate from with_network: the import is already
+-- committed. Never prompt to reconnect or retry the account operation.
+local function fill_import_covers(plugin, books, summary)
+    local Cover = require("fanqielite.cover")
+    local ok, queue = pcall(function()
+        return Cover.pending(plugin.storage, Library.sorted(plugin.library), books)
+    end)
+    local function finish(note)
+        plugin:show_home()
+        plugin:info(summary .. (note and "\n\n" .. note or ""), 6)
+    end
+    if not ok then return finish("暂时无法检查封面，书架已保存。") end
+    if #queue.ids == 0 then return finish() end
+    local function eligible(id) return Library.find(plugin.library, id) ~= nil end
+    local function run()
+        local connected, online = pcall(NetworkMgr.isConnected, NetworkMgr)
+        if not connected or not online or plugin.network_busy or plugin.network_wait then
+            return finish("已跳过补图，可稍后在书籍详情 → 更多 → 联网更新封面。")
+        end
+        plugin.network_busy = true
+        local function complete(status)
+            plugin.network_busy = false
+            pcall(Trapper.reset, Trapper)
+            local note = "已补齐 " .. queue.saved .. " / " .. #queue.ids .. " 张封面。"
+            if status == "more" then
+                UIManager:show(ConfirmBox:new{
+                    flush_events_on_show = true,
+                    text = "书架已保存。" .. note .. "\n继续获取下一批封面？",
+                    ok_text = _("继续补图"), cancel_text = _("返回书架"),
+                    ok_callback = function() UIManager:nextTick(run) end,
+                    cancel_callback = function() UIManager:nextTick(function() finish(note) end) end,
+                })
+                return
+            end
+            if status == "cancelled" then note = "已停止补图。" .. note
+            elseif status == "storage" then note = note .. "保存失败，请检查剩余空间。" end
+            if queue.saved < #queue.ids then
+                note = note .. "缺图可在书籍详情 → 更多 → 联网更新封面。"
+            end
+            finish(note)
+        end
+        local called, started = pcall(Trapper.wrap, Trapper, function()
+            local worked, status = pcall(Cover.batch, plugin.storage, queue, eligible)
+            complete(worked and status or "failed")
+        end)
+        if not called or started == false then complete("failed") end
+    end
+    run()
 end
 
 function FanqieLite:apply_qr_import(run_id)
@@ -971,11 +1022,12 @@ function FanqieLite:apply_qr_import(run_id)
         return
     end
     self.qr_session:complete_commit(run_id, true)
-    self:info("扫码导入完成：新增 " .. tostring(added) .. " 本，更新 "
+    local summary = "扫码导入完成：新增 " .. tostring(added) .. " 本，更新 "
         .. tostring(updated) .. " 本。\n\n未保留登录状态。"
         .. (added > 0 and "请在本地书架点选新书，再选“联网获取目录并开始阅读”。"
-            or "本机阅读进度已保留。"), 6)
-    UIManager:nextTick(function() self:show_home() end)
+            or "本机阅读进度已保留。")
+    self.cover_page = 1
+    UIManager:nextTick(function() fill_import_covers(self, books, summary) end)
 end
 
 function FanqieLite:choose_import_file()

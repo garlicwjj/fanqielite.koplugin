@@ -687,5 +687,15 @@ sync_ok = false
 assert(not storage:write_cover(id, png) and not renamed)
 sync_ok = true
 assert(storage:write_cover(id, png) and renamed)
+renamed = false
+symlink_modes[dir] = "directory"
+assert(storage:cover_missing(id) and not storage:cover_missing("../bad"))
+symlink_modes[path] = "file"
+assert(not storage:cover_missing(id) and not storage:write_cover(id, png, true) and not renamed)
+symlink_modes[path] = nil
+symlink_modes[dir] = "link"
+assert(not storage:cover_missing(id))
+symlink_modes[dir] = "directory"
+assert(storage:write_cover(id, png, true) and renamed)
 io.open, os.rename, os.remove = original_open, original_rename, original_remove
 print("storage tests passed")

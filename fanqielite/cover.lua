@@ -26,18 +26,56 @@ local function retrieve(id)
     return data
 end
 
-function Cover.fetch(id)
+function Cover.fetch(id, prompt)
     if not Identifier.valid(id) then return nil, "书籍编号无效" end
     local trap = require("ui/trapper")
     local called, done, result = pcall(trap.dismissableRunInSubprocess, trap, function()
         local ok, data = pcall(retrieve, id)
         return ok and data or "error"
-    end, "正在获取本书封面（点按取消）", true)
+    end, prompt or "正在获取本书封面（点按取消）", true)
     if not called then return nil, "封面任务未能启动" end
-    if not done then return nil, "已取消获取封面" end
+    if not done then return nil, "已取消获取封面", "cancelled" end
     if result == "page" then return nil, "暂时无法读取官网书籍页" end
     if not Cover.valid(result) then return nil, "暂时无法获取适用的官网封面" end
     return result
+end
+
+Cover.BATCH = 8
+
+function Cover.pending(storage, sorted, imported)
+    local wanted, ids = {}, {}
+    for _, book in ipairs(imported) do wanted[book.id] = true end
+    for _, book in ipairs(sorted) do
+        if wanted[book.id] and storage:cover_missing(book.id) then
+            ids[#ids+1] = book.id
+            wanted[book.id] = nil
+        end
+    end
+    return { ids=ids, next_index=1, saved=0 }
+end
+
+-- Run inside Trapper.wrap. Only one image crosses the child boundary at a time.
+function Cover.batch(storage, queue, eligible)
+    local last = math.min(#queue.ids, queue.next_index + Cover.BATCH - 1)
+    local failures = 0
+    for i=queue.next_index,last do
+        local id = queue.ids[i]
+        if eligible(id) and storage:cover_missing(id) then
+            local data, _, stop = Cover.fetch(id,
+                "正在补齐封面  " .. i .. " / " .. #queue.ids .. "\n点按停止，书架已保存")
+            if stop then return stop end
+            if data and eligible(id) and storage:cover_missing(id) then
+                if not storage:write_cover(id, data, true) then return "storage" end
+                queue.saved = queue.saved + 1
+                failures = 0
+            elseif not data then
+                failures = failures + 1
+                if failures >= 3 then return "failed" end
+            end
+        end
+        queue.next_index = i+1
+    end
+    return last < #queue.ids and "more" or "done"
 end
 
 return Cover

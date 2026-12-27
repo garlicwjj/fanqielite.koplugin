@@ -96,6 +96,28 @@ local plugin = setmetatable({
     show_home = function() home_calls = home_calls + 1 end,
 }, { __index = FanqieLite })
 
+local Cover = require("fanqielite.cover")
+local downloads, writes, online, saved = 0, 0, true, false
+local has_cover, cancel = false, false
+stubs["ui/network/manager"].isConnected = function() return online end
+stubs["ui/trapper"].wrap = function(_, fn) fn(); return true end
+stubs["ui/trapper"].reset = function() end
+plugin.save_state = function() saved=true; return true end
+plugin.storage = {
+    cover_missing = function() return not has_cover end,
+    write_cover = function(_, id, data, only_missing)
+        assert(only_missing and data=="thumbnail" and id=="7134567890123456789")
+        writes, has_cover = writes+1, true
+        return true
+    end,
+}
+Cover.fetch = function(id, prompt)
+    assert(plugin.qr_session:status().state=="done" and saved and plugin.network_busy)
+    assert(id=="7134567890123456789" and prompt:find("1 / 1",1,true))
+    downloads = downloads+1
+    if cancel then return nil,"stop","cancelled" end
+    return "thumbnail"
+end
 plugin:show_qr_import_status()
 assert(shown.text:find("不写入设置、缓存或日志", 1, true))
 assert(shown.ok_text == "显示二维码")
@@ -104,7 +126,9 @@ assert(not visible, "QR must close before the import confirmation")
 assert(shown.text:find("新增 1 本，更新 0 本", 1, true))
 assert(shown.text:find("账号凭证已从插件内存中清除", 1, true))
 assert(plugin.qr_session:status().state == "ready_to_confirm")
+assert(downloads==0 and shown.text:find("自动从官网",1,true))
 shown.ok_callback()
+assert(downloads==1 and writes==1 and not plugin.network_busy)
 
 assert(#plugin.library.books == 1 and plugin.library.books[1].title == "扫码导入测试书")
 assert(plugin.library.books[1].imported_progress.chapter_id == "7134567890123456701")
@@ -125,4 +149,41 @@ assert(#plugin.library.books == 1 and home_calls == 2)
 assert(info_message:find("本机阅读进度已保留", 1, true))
 assert(not info_message:find("联网获取目录", 1, true))
 
+assert(downloads==1 and writes==1, "existing covers must not be downloaded twice")
+local function scan()
+    plugin:show_qr_import_status()
+    shown.ok_callback()
+    shown.ok_callback()
+end
+has_cover, online = false, false
+scan()
+assert(home_calls==3 and downloads==1 and info_message:find("跳过补图"))
+online, cancel = true, true
+scan()
+assert(home_calls==4 and downloads==2 and writes==1 and info_message:find("停止补图"))
+assert(not plugin.network_busy and plugin.qr_session:status().state=="done")
+local single = QrTask.finish
+QrTask.finish = function(ticket)
+    local books, result = single(ticket)
+    for i=2,10 do books[i]={id=tostring(10000000000+i),title="书"..i,author="作者"} end
+    return books,result
+end
+local fetched = {}
+Cover.fetch=function(id) fetched[#fetched+1]=id; return "thumbnail" end
+local cache={}
+plugin.storage.cover_missing=function(_,id) return not cache[id] end
+plugin.storage.write_cover=function(_,id) cache[id]=true; return true end
+scan()
+assert(#fetched==8 and shown.ok_text=="继续补图" and not plugin.network_busy)
+shown.cancel_callback()
+assert(home_calls==5 and #fetched==8 and #plugin.library.books==10)
+cache={}
+scan()
+assert(#fetched==16 and shown.ok_text=="继续补图")
+shown.ok_callback()
+assert(#fetched==18 and home_calls==6 and info_message:find("10 / 10",1,true))
+QrTask.finish=single
+plugin.save_state=function() return nil,"save error" end
+scan()
+assert(home_calls==6 and #fetched==18 and info_message=="save error")
 print("QR flow tests passed")

@@ -174,7 +174,19 @@ function Storage:book_dir(book_id)
     return safe_book_directory(self, book_id, true)
 end
 
-function Storage:write_cover(book_id, data)
+-- Only missing files are eligible for automatic downloads. Leave even
+-- custom or unreadable local covers to the explicit manual update action.
+function Storage:cover_missing(book_id)
+    if not Identifier.valid(book_id) then return false end
+    local root = safe_storage_root(self)
+    if not root then return false end
+    local dir = root .. "/covers"
+    local mode = lfs.symlinkattributes(dir, "mode")
+    if mode and (mode ~= "directory" or ffiUtil.realpath(dir) ~= dir) then return false end
+    return lfs.symlinkattributes(dir .. "/" .. book_id .. ".png", "mode") == nil
+end
+
+function Storage:write_cover(book_id, data, only_missing)
     if not Identifier.valid(book_id) or not require("fanqielite.cover").valid(data) then return nil end
     local root = safe_storage_root(self)
     if not root then return nil end
@@ -182,6 +194,7 @@ function Storage:write_cover(book_id, data)
     if not mkdir(dir) or ffiUtil.realpath(dir) ~= dir then return nil end
     local path = dir .. "/" .. book_id .. ".png"
     local mode = lfs.symlinkattributes(path, "mode")
+    if only_missing and mode then return nil end
     if mode and (mode ~= "file" or ffiUtil.realpath(path) ~= path) then return nil end
     local tmp = path .. ".tmp"
     if not SafeTemporary.prepare(tmp, "封面临时文件") then return nil end
@@ -196,7 +209,8 @@ function Storage:write_cover(book_id, data)
     if not check then discard(tmp); return nil end
     local matches = check:read(524289) == data
     check:close()
-    if not matches or not os.rename(tmp, path) then discard(tmp); return nil end
+    if not matches or (only_missing and not self:cover_missing(book_id))
+            or not os.rename(tmp, path) then discard(tmp); return nil end
     pcall(ffiUtil.fsyncDirectory, dir)
     return true
 end
