@@ -29,7 +29,7 @@ local Storage = require("fanqielite.storage")
 
 local FanqieLite = WidgetContainer:extend{
     name = "fanqielite",
-    plugin_version = "0.2.0-beta.2-reader",
+    plugin_version = "0.2.0-beta.2-catalog",
     is_doc_only = false,
 }
 
@@ -2015,22 +2015,43 @@ local function catalog_cache_state(plugin, book)
     return cached_ids, damaged_ids, cache_summary
 end
 
+-- A transient observation, never a prediction about unread chapters. Use the
+-- book object as a weak key so a replacement directory drops stale hints.
+local function note_chapter_access(plugin, book, id, kind)
+    if not plugin.access_hints then
+        if not kind then return end
+        plugin.access_hints = setmetatable({}, { __mode = "k" })
+    end
+    local hints = plugin.access_hints[book]
+    if not hints then
+        if not kind then return end
+        hints = {}
+        plugin.access_hints[book] = hints
+    end
+    hints[id] = kind
+end
+
 local function catalog_chapter_items(plugin, book, start_index, end_index,
         cached_ids, damaged_ids)
     local items = {}
+    local hints = plugin.access_hints and plugin.access_hints[book]
     for index = start_index, end_index do
         local chapter = book.chapters[index]
-        local chapter_index = index
+        local chapter_id = chapter.id
         local status = index == book.current_index and "  [当前]" or ""
         if type(cached_ids) == "table" and cached_ids[chapter.id] == true then
             status = status .. "  [可离线]"
         elseif type(damaged_ids) == "table" and damaged_ids[chapter.id] == true then
             status = status .. "  [缓存需修复]"
+        elseif hints and hints[chapter_id] == "restricted" then
+            status = status .. "  [需解锁]"
+        elseif hints and hints[chapter_id] == "preview" then
+            status = status .. "  [疑似预览]"
         end
         items[#items + 1] = {
             text = chapter.title, bold = index == book.current_index,
             mandatory = status ~= "" and status:sub(3) or nil,
-            callback = function() plugin:open_chapter(book.id, chapter_index) end,
+            callback = function() plugin:open_chapter_by_id(book.id, chapter_id) end,
         }
     end
     return items
@@ -2249,6 +2270,7 @@ function FanqieLite:fetch_chapter_xhtml(book, index, loading_label)
             "解析章节失败", decode_err, CHAPTER_PARSE_NEXT), nil, "parser"
     end
     local parsed, chapter_err = Parser.chapter_from_state(state, chapter.id)
+    if parsed then note_chapter_access(self, book, chapter.id, nil) end
     if not parsed then
         local parser_kind
         if chapter_err == CHAPTER_UNLOCK_ERROR then
@@ -2257,8 +2279,9 @@ function FanqieLite:fetch_chapter_xhtml(book, index, loading_label)
             parser_kind = "preview"
         end
         if parser_kind then
+            note_chapter_access(self, book, chapter.id, parser_kind)
             local reason = parser_kind == "restricted" and "需在番茄小说 App 中解锁"
-                or "官网仅提供预览"
+                or "网页正文可能不完整"
             return nil, "第 " .. index .. " 章" .. reason
                 .. "。请在官方 App 中查看，本机阅读进度未改变。", parser_kind, "parser"
         end
@@ -2302,7 +2325,7 @@ local function cache_ahead_stop_message(downloaded, existing, index, stage, erro
     elseif stage == "network" then
         reason = "第 " .. tostring(index) .. " 章当前无法从番茄官方页面公开读取"
     elseif stage == "parser" and error_kind == "preview" then
-        reason = "第 " .. tostring(index) .. " 章的官方网页只提供预览，当前无法公开完整读取"
+        reason = "第 " .. tostring(index) .. " 章的网页正文可能不完整，未保存疑似预览"
     elseif stage == "parser" and error_kind == "restricted" then
         reason = "第 " .. tostring(index) .. " 章需要在番茄官方客户端中解锁"
     elseif stage == "parser" then

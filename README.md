@@ -2,7 +2,9 @@
 
 [![Lua 5.1 checks](https://github.com/garlicwjj/fanqielite.koplugin/actions/workflows/lua51.yml/badge.svg)](https://github.com/garlicwjj/fanqielite.koplugin/actions/workflows/lua51.yml)
 
-**0.2.0-beta.2-reader · 阅读预览版**。扫码导入保存后自动从官网获取缺失封面，每批最多 8 张，点按可停止。稍后可从“查找与管理 → 补齐缺失封面”继续，无需重新扫码。轻触封面打开书籍详情，底部可直接续读；“更多”保留完整菜单。详见 [安装说明](INSTALL.md)。扫码不会解锁正文，手机 App 能读的章节不一定能在 Kindle 上读。
+**0.2.0-beta.2-catalog · 目录提示预览版**。扫码导入保存后自动从官网获取缺失封面，每批最多 8 张，点按可停止。稍后可从“查找与管理 → 补齐缺失封面”继续，无需重新扫码。轻触封面打开书籍详情，底部可直接续读；“更多”保留完整菜单。详见 [安装说明](INSTALL.md)。扫码不会解锁正文，手机 App 能读的章节不一定能在 Kindle 上读。
+
+**阅读范围**：能导入书架或读第一章，不代表能在 Kindle 上读完整本。目录只标记实际遇到的限制，未检查的章节不作推断。提示含义见[安装说明](INSTALL.md)。
 
 **第一次体验？** 此页介绍开发版，请先核对安装包版本。已公开的 beta.1 不含新版封面书架和预载入口。开发版已在电脑模拟不同目录与段落结构，自动补图和单章预载仍待 Kindle 实测。正常读一本即可，不必专门清缓存、换账号或反复扫码。遇到问题可到 [反馈入口](https://github.com/garlicwjj/fanqielite.koplugin/issues/new?template=feedback.md) 留下机型、版本和最短复现步骤，请勿附账号信息、二维码、日志或正文。
 

@@ -122,6 +122,20 @@ assert(returned_book_id == book_id,
 shown.item_table[1].callback()
 assert(opened_id == book_id and opened_index == 1,
     "offline catalog entry did not retain chapter navigation")
+local original = plugin.library.books[1]
+local entries = original.chapters
+entries[1],entries[3]=entries[3],entries[1]
+shown.item_table[1].callback()
+assert(opened_index==3,"stale catalog opened the wrong chapter after a reorder")
+entries[1],entries[3]=entries[3],entries[1]
+plugin.access_hints={[original]={[chapter_ids[1]]="restricted",[chapter_ids[3]]="preview"}}
+plugin:show_catalog(book_id)
+assert(shown.item_table[1].mandatory=="[可离线]" and shown.item_table[3].mandatory=="[疑似预览]")
+plugin.library.books[1]={id=original.id,title=original.title,current_index=2,chapters=entries}
+plugin:show_catalog(book_id)
+assert(not shown.item_table[3].mandatory,"refreshed record retained a stale preview hint")
+plugin.library.books[1]=original
+plugin.access_hints=nil
 
 inventory_mode = "unreadable"
 plugin:show_catalog(book_id)

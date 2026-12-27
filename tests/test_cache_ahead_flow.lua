@@ -210,12 +210,14 @@ plugin:confirm_cache_ahead(book_id)
 shown.ok_callback()
 assert(network_calls == 1 and #writes == 0,
     "preview-only chapter was unexpectedly cached")
-assert(shown.text:find("第 2 章的官方网页只提供预览", 1, true)
+assert(shown.text:find("第 2 章的网页正文可能不完整", 1, true)
         and not shown.text:find("暂时无法安全解析", 1, true),
     "preview-only chapter did not explain its actual official access boundary")
 assert(shown.text:find("书架和阅读进度没有改变", 1, true),
     "preview-only stop did not preserve the local-state explanation")
 
+plugin:show_catalog(book_id)
+assert(shown.item_table[2].mandatory=="[疑似预览]" and not shown.item_table[3].mandatory)
 network_calls, parser_error = 0, "该章节需要在番茄官方客户端中解锁"
 plugin:confirm_cache_ahead(book_id)
 shown.ok_callback()
@@ -224,7 +226,13 @@ assert(network_calls == 1 and #writes == 0,
 assert(shown.text:find("第 2 章需要在番茄官方客户端中解锁", 1, true)
         and not shown.text:find("暂时无法安全解析", 1, true),
     "official-client-only chapter did not explain its actual access boundary")
+plugin:show_catalog(book_id)
+assert(shown.item_table[2].mandatory=="[需解锁]" and not shown.item_table[3].mandatory)
+assert(network_calls==1 and not book.access_hints)
 parser_error = nil
+assert(plugin:fetch_chapter_xhtml(book,2,"test"))
+plugin:show_catalog(book_id)
+assert(not shown.item_table[2].mandatory and network_calls==2)
 
 -- Model a reader opened via KOReader history: its chapter can differ
 -- from the shelf's remembered index.
