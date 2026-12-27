@@ -8,6 +8,7 @@ function ConfirmBox:new(options) return options end
 
 local UIManager = {
     show = function(_, widget) shown = widget end,
+    nextTick = function(_, callback) callback() end,
 }
 
 local WidgetContainer = {}
@@ -188,8 +189,41 @@ shown.item_table[4].callback()
 assert(shown.title == "我的本地书架")
 home.item_table[3].callback()
 assert(shown.item_table[1].text == "查找本地书架（不联网）")
-assert(shown.item_table[3].text == "设置与数据")
+assert(shown.item_table[4].text == "设置与数据")
 local sort_item = shown.item_table[2]
+local fill = shown.item_table[3]
+assert(fill.text == "补齐缺失封面")
+local cache, net, old_network = {}, 0, plugin.with_network
+plugin.storage = {
+    cover_missing = function(_, id) return not cache[id] end,
+    write_cover = function(_, id, data, missing)
+        assert(missing and data=="valid" and not cache[id])
+        cache[id]=true
+        return true
+    end,
+}
+plugin.with_network=function(_, cb) net=net+1; cb() end
+local cover = require("fanqielite.cover")
+local attempts = 0
+cover.fetch=function(id)
+    attempts=attempts+1
+    if attempts==2 then return nil,"stop","cancelled" end
+    return "valid"
+end
+fill.callback()
+assert(net==0 and shown.text:find("2 本书") and shown.ok_text=="联网补图")
+shown.cancel_callback()
+assert(net==0 and shown.title=="我的本地书架")
+fill.callback()
+shown.ok_callback()
+assert(net==1 and cache[unread_id] and not cache[recent_id] and info_message:find("已停止补图"))
+fill.callback()
+assert(shown.text:find("1 本书"))
+shown.ok_callback()
+assert(net==2 and attempts==3 and cache[recent_id])
+fill.callback()
+assert(net==2 and info_message:find("没有缺失") and sort_save_calls==0)
+plugin.with_network=old_network
 assert(sort_item.mandatory == "书名")
 sort_item.callback()
 assert(shown.title == "选择书架排序", "sort control did not open a direct choice menu")

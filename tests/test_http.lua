@@ -315,6 +315,14 @@ certificate_names = { "fanqienovel.com" }
 assert(not Http.thumbnail(cover), "CDN must not accept the website certificate")
 certificate_names = { "*.byteimg.com" }
 assert(Http.thumbnail(cover) == "test")
+for _, code in ipairs({401,403,429}) do
+    handler = function() return 1,code,{} end
+    assert(select(2,Http.thumbnail(cover))=="blocked")
+end
+handler = function() return 1,200,{["bdturing-verify"]="1"} end
+assert(select(2,Http.thumbnail(cover))=="blocked")
+handler = function() return nil,"timeout" end
+assert(select(2,Http.thumbnail(cover))=="retryable")
 handler = function(request)
     request.sink(string.rep("x",524289))
     return 1,200,{}

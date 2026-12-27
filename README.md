@@ -2,7 +2,7 @@
 
 [![Lua 5.1 checks](https://github.com/garlicwjj/fanqielite.koplugin/actions/workflows/lua51.yml/badge.svg)](https://github.com/garlicwjj/fanqielite.koplugin/actions/workflows/lua51.yml)
 
-**0.2.0-beta.2-covers · 扫码补图预览版**。扫码导入保存后自动从官网获取缺失封面，每批最多 8 张，点按可停止。轻触封面打开书籍详情，底部可直接续读；“更多”保留完整菜单。详见 [安装说明](INSTALL.md)。扫码不会解锁正文，手机 App 能读的章节不一定能在 Kindle 上读。
+**0.2.0-beta.2-resume · 封面续补预览版**。扫码导入保存后自动从官网获取缺失封面，每批最多 8 张，点按可停止。稍后可从“查找与管理 → 补齐缺失封面”继续，无需重新扫码。轻触封面打开书籍详情，底部可直接续读；“更多”保留完整菜单。详见 [安装说明](INSTALL.md)。扫码不会解锁正文，手机 App 能读的章节不一定能在 Kindle 上读。
 
 ## 第一次阅读
 

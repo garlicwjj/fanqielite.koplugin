@@ -42,6 +42,13 @@ local data, reason = Cover.fetch(id)
 assert(not data and not reason:find("private"))
 assert(not Cover.valid(png .. png))
 assert(not Cover.valid(png:sub(1,24)..string.rep("x",524288)..png:sub(-12)))
+local http = package.loaded["fanqielite.http"]
+local original = http.get
+http.get = function() return nil,"refused",nil,"blocked" end
+assert(select(3,Cover.fetch(id))=="blocked")
+http.get = original
+http.thumbnail = function() return nil,"retryable" end
+assert(select(3,Cover.fetch(id))=="unavailable")
 local books, imported, written = {}, {}, {}
 for i=1,12 do
     books[i]={id=tostring(10000000000+i)}
@@ -72,4 +79,20 @@ assert(Cover.batch(storage,queue,eligible)=="failed" and queue.next_index==3)
 Cover.fetch=function() return png end
 storage.write_cover=function() return nil end
 assert(Cover.batch(storage,queue,eligible)=="storage" and queue.saved==0)
+local large, calls = {}, 0
+for i=1,500 do large[i]={id=tostring(90000000000+i)} end
+storage.write_cover=function() return true end
+queue=Cover.pending(storage,large)
+Cover.fetch=function()
+    calls=calls+1
+    if calls>=7 then return nil,"image" end
+    return png
+end
+assert(Cover.batch(storage,queue,eligible)=="more" and calls==8)
+assert(Cover.batch(storage,queue,eligible)=="failed" and calls==9)
+queue=Cover.pending(storage,large)
+Cover.fetch=function() return png end
+local batches=1
+while Cover.batch(storage,queue,eligible)=="more" do batches=batches+1 end
+assert(queue.saved==500 and batches==63)
 print("cover tests passed")

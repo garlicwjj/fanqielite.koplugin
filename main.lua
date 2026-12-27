@@ -29,7 +29,7 @@ local Storage = require("fanqielite.storage")
 
 local FanqieLite = WidgetContainer:extend{
     name = "fanqielite",
-    plugin_version = "0.2.0-beta.2-covers",
+    plugin_version = "0.2.0-beta.2-resume",
     is_doc_only = false,
 }
 
@@ -960,34 +960,28 @@ function FanqieLite:start_qr_import()
     end)
 end
 
--- This is deliberately separate from with_network: the import is already
--- committed. Never prompt to reconnect or retry the account operation.
-local function fill_import_covers(plugin, books, summary)
+-- Only a user-initiated fill may ask to connect. QR import is already
+-- committed and must never be retried by a cover error.
+local function fill_covers(plugin, books, summary)
     local Cover = require("fanqielite.cover")
     local ok, queue = pcall(function()
         return Cover.pending(plugin.storage, Library.sorted(plugin.library), books)
     end)
     local function finish(note)
         plugin:show_home()
-        plugin:info(summary .. (note and "\n\n" .. note or ""), 6)
+        plugin:info(summary and (summary .. (note and "\n\n" .. note or ""))
+            or note or "书架没有缺失的封面。", 6)
     end
     if not ok then return finish("暂时无法检查封面，书架已保存。") end
     if #queue.ids == 0 then return finish() end
     local function eligible(id) return Library.find(plugin.library, id) ~= nil end
     local function run()
-        local connected, online = pcall(NetworkMgr.isConnected, NetworkMgr)
-        if not connected or not online or plugin.network_busy or plugin.network_wait then
-            return finish("已跳过补图，可稍后在书籍详情 → 更多 → 联网更新封面。")
-        end
-        plugin.network_busy = true
         local function complete(status)
-            plugin.network_busy = false
-            pcall(Trapper.reset, Trapper)
             local note = "已补齐 " .. queue.saved .. " / " .. #queue.ids .. " 张封面。"
             if status == "more" then
                 UIManager:show(ConfirmBox:new{
                     flush_events_on_show = true,
-                    text = "书架已保存。" .. note .. "\n继续获取下一批封面？",
+                    text = note .. "\n继续获取下一批封面？",
                     ok_text = _("继续补图"), cancel_text = _("返回书架"),
                     ok_callback = function() UIManager:nextTick(run) end,
                     cancel_callback = function() UIManager:nextTick(function() finish(note) end) end,
@@ -995,19 +989,45 @@ local function fill_import_covers(plugin, books, summary)
                 return
             end
             if status == "cancelled" then note = "已停止补图。" .. note
+            elseif status == "blocked" then note = note .. "官网暂不接受请求，请稍后再试。"
+            elseif status == "unavailable" then note = note .. "网络或官网暂不可用。"
+            elseif status == "failed" then note = note .. "获取失败，已停止补图。"
             elseif status == "storage" then note = note .. "保存失败，请检查剩余空间。" end
             if queue.saved < #queue.ids then
-                note = note .. "缺图可在书籍详情 → 更多 → 联网更新封面。"
+                note = note .. "\n稍后可在「查找与管理」继续补图。"
             end
             finish(note)
         end
-        local called, started = pcall(Trapper.wrap, Trapper, function()
+        local function batch()
             local worked, status = pcall(Cover.batch, plugin.storage, queue, eligible)
-            complete(worked and status or "failed")
+            UIManager:nextTick(function() complete(worked and status or "failed") end)
+        end
+        if not books then return plugin:with_network(batch) end
+        local connected, online = pcall(NetworkMgr.isConnected, NetworkMgr)
+        if not connected or not online or plugin.network_busy or plugin.network_wait then
+            return finish("已跳过补图，稍后可在「查找与管理」继续补图。")
+        end
+        plugin.network_busy = true
+        local called, started = pcall(Trapper.wrap, Trapper, function()
+            local ran = pcall(batch)
+            plugin.network_busy = false
+            pcall(Trapper.reset, Trapper)
+            if not ran then complete("failed") end
         end)
-        if not called or started == false then complete("failed") end
+        if not called or started == false then
+            plugin.network_busy = false
+            complete("failed")
+        end
     end
-    run()
+    if books then return run() end
+    UIManager:show(ConfirmBox:new{
+        flush_events_on_show = true,
+        text = "有 " .. #queue.ids .. " 本书缺少封面。\n\n从官网按书架顺序获取，每批最多 "
+            .. Cover.BATCH .. " 张。已有图片不会被覆盖，无需扫码。点按进度窗口可停止。",
+        ok_text = _("联网补图"), cancel_text = _("返回书架"),
+        ok_callback = function() UIManager:nextTick(run) end,
+        cancel_callback = function() UIManager:nextTick(function() plugin:show_home() end) end,
+    })
 end
 
 function FanqieLite:apply_qr_import(run_id)
@@ -1027,7 +1047,7 @@ function FanqieLite:apply_qr_import(run_id)
         .. (added > 0 and "请在本地书架点选新书，再选“联网获取目录并开始阅读”。"
             or "本机阅读进度已保留。")
     self.cover_page = 1
-    UIManager:nextTick(function() fill_import_covers(self, books, summary) end)
+    UIManager:nextTick(function() fill_covers(self, books, summary) end)
 end
 
 function FanqieLite:choose_import_file()
@@ -1465,6 +1485,8 @@ function FanqieLite:show_home(force_list)
                 self:show_shelf_actions(_("查找与管理"), {
                     { text = _("查找本地书架（不联网）"), callback = function() self:prompt_local_search() end },
                     { text = _("排序"), mandatory = sort_name, callback = function() self:show_sort_menu() end },
+                    { text = _("补齐缺失封面"), mandatory = _("联网"),
+                        callback = function() fill_covers(self) end },
                     settings,
                 })
             end,
