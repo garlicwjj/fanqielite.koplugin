@@ -222,7 +222,7 @@ function Storage:chapter_path(book_id, item_id)
     return directory .. "/" .. item_id .. ".xhtml"
 end
 
-function Storage:write_chapter(book_id, item_id, contents)
+function Storage:write_chapter(book_id, item_id, contents, reading_id)
     local valid, validation_err = Storage.validate_chapter_contents(contents)
     if not valid then return nil, validation_err end
     local path, path_err = self:chapter_path(book_id, item_id)
@@ -263,7 +263,7 @@ function Storage:write_chapter(book_id, item_id, contents)
     -- File contents were synced before rename. Directory sync is best-effort
     -- because failure is only observable after the atomic replacement.
     pcall(ffiUtil.fsyncDirectory, path)
-    local _, prune_err = self:prune(book_id, Storage.MAX_CACHED_CHAPTERS, path)
+    local _, prune_err = self:prune(book_id, Storage.MAX_CACHED_CHAPTERS, path, reading_id)
     return path, nil, prune_err
 end
 
@@ -320,7 +320,7 @@ function Storage:verified_cached_chapter_ids(book_id)
     return readable, damaged
 end
 
-function Storage:prune(book_id, keep, protected_path)
+function Storage:prune(book_id, keep, protected_path, reading_id)
     keep = tonumber(keep)
     if not keep or keep ~= keep or keep < 0 or keep ~= math.floor(keep) then
         return nil, "缓存保留数量无效"
@@ -339,6 +339,7 @@ function Storage:prune(book_id, keep, protected_path)
                 if not attributes_call then return nil, "无法读取缓存文件状态" end
                 files[#files + 1] = {
                     path = full,
+                    reading = reading_id ~= nil and chapter_item_id(name) == reading_id,
                     time = type(modified) == "number" and modified or 0,
                 }
             end
@@ -348,6 +349,7 @@ function Storage:prune(book_id, keep, protected_path)
         local a_protected = protected_path ~= nil and a.path == protected_path
         local b_protected = protected_path ~= nil and b.path == protected_path
         if a_protected ~= b_protected then return a_protected end
+        if a.reading ~= b.reading then return a.reading end
         if a.time ~= b.time then return a.time > b.time end
         return a.path < b.path
     end)

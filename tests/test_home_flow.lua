@@ -104,6 +104,9 @@ assert(shown.item_table[2].text == "从文件导入书架",
     "file import is not the second onboarding entry")
 assert(shown.item_table[3].text == "扫码导入我的番茄书架（实验性）",
     "QR import is not the third onboarding entry")
+assert(shown.item_table[1].mandatory=="无需登录")
+shown.item_table[5].callback()
+assert(info_message:find("预载下一章") and info_message:find("官网公开章节"))
 
 shown.item_table[3].callback()
 assert(shown.text:find("一次性扫码导入（实验性）", 1, true),
@@ -268,7 +271,7 @@ plugin.current_reader_chapter = function() return boundary_book, boundary_book.c
 plugin:show_home()
 assert(shown.item_table[2].text == "下一章" and shown.item_table[2].mandatory == "第 2 章",
     "first chapter did not expose its valid next target")
-assert(shown.item_table[3].text == "添加书籍",
+assert(shown.item_table[3].text == "预载下一章" and shown.item_table[4].text == "添加书籍",
     "first chapter exposed an invalid previous action")
 shown.item_table[2].callback()
 assert(opened_id == recent_id and opened_index == 2,
@@ -277,11 +280,13 @@ assert(opened_id == recent_id and opened_index == 2,
 boundary_book.current_index = 2
 plugin:show_home()
 assert(shown.item_table[2].mandatory == "第 3 章" and shown.item_table[3].mandatory == "第 1 章")
-boundary_book.current_index = 3
 shown.item_table[3].callback()
 assert(opened_index == 1)
 shown.item_table[2].callback()
 assert(opened_index == 3)
+boundary_book.current_index = 3
+shown.item_table[3].callback()
+assert(opened_index == 3 and info_message:find("已变化"))
 plugin:show_home()
 assert(shown.item_table[2].text == "上一章" and shown.item_table[2].mandatory == "第 2 章",
     "last chapter did not expose its valid previous target")

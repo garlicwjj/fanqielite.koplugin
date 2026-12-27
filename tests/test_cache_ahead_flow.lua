@@ -226,4 +226,48 @@ assert(shown.text:find("第 2 章需要在番茄官方客户端中解锁", 1, tr
     "official-client-only chapter did not explain its actual access boundary")
 parser_error = nil
 
+-- Model a reader opened via KOReader history: its chapter can differ
+-- from the shelf's remembered index.
+local position = 2
+plugin.current_reader_chapter = function() return book,position end
+local source, target = chapters[2].id, chapters[3].id
+local function preload() plugin:preload_next(book_id,source,target) end
+cached_ids, writes, network_calls = {[source]=true}, {}, 0
+local write = storage.write_chapter
+storage.write_chapter=function(self,b,id,html,protected)
+    assert(protected==source and id==target)
+    return write(self,b,id)
+end
+preload()
+assert(shown.ok_text=="预载" and network_calls==0)
+position=3
+shown.ok_callback()
+assert(network_calls==0 and #writes==0)
+position=2
+preload()
+shown.ok_callback()
+assert(network_calls==1 and #writes==1 and writes[1]==target and book.current_index==1)
+preload()
+assert(network_calls==1 and info_message:find("已可离线"))
+cached_ids[target]=nil
+parser_error="该章节需要在番茄官方客户端中解锁"
+preload()
+shown.ok_callback()
+assert(info_message:find("第 3 章") and info_message:find("解锁") and #writes==1)
+parser_error=nil
+NetworkTask.get=function() position=3; return "page" end
+preload()
+shown.ok_callback()
+assert(info_message:find("未保存") and #writes==1 and save_calls==0 and open_calls==0)
+local deferred
+plugin.with_network=function(_,cb) deferred=cb end
+plugin:open_chapter(book_id,3)
+book.current_index=4
+deferred()
+assert(info_message:find("已变化") and #writes==1)
+book.current_index=1
+plugin:open_chapter(book_id,3)
+NetworkTask.get=function() chapters[3].id=chapters[5].id; return "page" end
+deferred()
+assert(info_message:find("未保存") and #writes==1)
 print("cache ahead flow tests passed")

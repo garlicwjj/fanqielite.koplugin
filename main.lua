@@ -29,7 +29,7 @@ local Storage = require("fanqielite.storage")
 
 local FanqieLite = WidgetContainer:extend{
     name = "fanqielite",
-    plugin_version = "0.2.0-beta.2-resume",
+    plugin_version = "0.2.0-beta.2-reader",
     is_doc_only = false,
 }
 
@@ -1442,7 +1442,18 @@ function FanqieLite:show_home(force_list)
     local items = {}
     if count == 0 then
         items = add
+        items[1].mandatory = _("无需登录")
+        items[2].mandatory = _("本地 JSON")
+        items[3].mandatory = _("手机确认")
         items[#items + 1] = settings
+        items[#items + 1] = {
+            text = _("第一次使用？"),
+            callback = function()
+                self:info("先读一本\n搜索书名或粘贴官网书籍链接，选择书籍后点「开始阅读」。\n\n"
+                    .. "已有番茄书架\n用番茄小说 App 扫码，确认导入后点封面获取目录。仅支持官网公开章节，进度保存在本机。\n\n"
+                    .. "怎么切章？\n阅读时点屏幕上方 → 工具 → 番茄小说，选择下一章或预载下一章。")
+            end,
+        }
     else
         local books = Library.sorted(self.library)
         local reading, index = self:current_reader_chapter()
@@ -1461,12 +1472,29 @@ function FanqieLite:show_home(force_list)
                 for _, offset in ipairs({ 1, -1 }) do
                     local target = current + offset
                     if reading.chapters[target] then
+                        local target_id = reading.chapters[target].id
                         items[#items + 1] = {
                             text = offset == 1 and "下一章" or "上一章",
                             mandatory = "第 " .. target .. " 章",
-                            callback = function() self:open_chapter(reading.id, target) end,
+                            callback = function()
+                                local live, position = self:current_reader_chapter()
+                                if live ~= reading or position ~= current or not live.chapters[target]
+                                        or live.chapters[target].id ~= target_id then
+                                    self:info("当前章节或目录已变化，请重新选择。")
+                                    return
+                                end
+                                self:open_chapter(reading.id, target)
+                            end,
                         }
                     end
+                end
+                if reading.chapters[current+1] then
+                    local source_id = reading.chapters[current].id
+                    local next_id = reading.chapters[current+1].id
+                    items[#items+1] = {
+                        text = _("预载下一章"), mandatory = _("不跳转"),
+                        callback = function() self:preload_next(reading.id, source_id, next_id) end,
+                    }
                 end
             end
         else
@@ -1513,7 +1541,7 @@ function FanqieLite:show_home(force_list)
     end
     UIManager:show(Menu:new{
         title = _("我的本地书架"), item_table = items, is_borderless = true,
-        subtitle = count == 0 and "从第一本书开始" or (count .. " 本  ·  " .. sort_name),
+        subtitle = count == 0 and "搜书直接读，或扫码导入手机书架" or (count .. " 本  ·  " .. sort_name),
     })
 end
 
@@ -1537,12 +1565,57 @@ function FanqieLite:show_cache_ahead_result(book_id, message, offer_offline_list
     })
 end
 
+function FanqieLite:preload_next(book_id, source_id, next_id)
+    local function current()
+        local book, index = self:current_reader_chapter()
+        if book and book.id == book_id and book.chapters[index].id == source_id
+                and book.chapters[index+1] and book.chapters[index+1].id == next_id then
+            return book, index+1
+        end
+    end
+    local function ready()
+        local book, target = current()
+        if not book then self:info("当前章节或目录已变化，请重新选择预载。"); return end
+        local ok, cached, err, recoverable = pcall(self.storage.cached_chapter, self.storage, book_id, next_id)
+        if not ok or (err and not recoverable) then
+            self:info("无法安全检查下一章缓存，已停止预载。"); return
+        end
+        if cached then self:info("第 " .. target .. " 章已可离线阅读。", 3); return end
+        return book, target
+    end
+    local book, target = ready()
+    if not book then return end
+    UIManager:show(ConfirmBox:new{
+        flush_events_on_show = true,
+        text = "联网预载第 " .. target .. " 章？\n\n只保存这一章，不跳转、不改进度。每本最多保留 12 章，较早缓存可能被清理。",
+        cancel_text = _("继续阅读"), ok_text = _("预载"),
+        ok_callback = function()
+            if not current() then self:info("当前章节已变化，预载已取消。"); return end
+            self:with_network(function()
+                local live, index = ready()
+                if not live then return end
+                local xhtml, err = self:fetch_chapter_xhtml(live, index,
+                    "正在预载第 " .. index .. " 章（点按取消）")
+                if not xhtml then self:info(err); return end
+                local verified, verified_index = current()
+                if verified ~= live or verified_index ~= index then
+                    self:info("阅读位置或目录已变化，未保存预载内容。"); return
+                end
+                local path, reason, warning = self:write_chapter_cache(live, index, xhtml, source_id)
+                if not path then self:info(reason); return end
+                if warning then self:show_cache_prune_warning(warning); return end
+                self:info("第 " .. index .. " 章已可离线阅读。", 3)
+            end)
+        end,
+    })
+end
+
 function FanqieLite:plan_cache_ahead(book_id)
     local book = Library.find(self.library, book_id)
     if not book or #book.chapters == 0 or not book.chapters[book.current_index] then
         return nil, nil, "书籍或目录已经变化，请返回书籍页确认"
     end
-    local plan, existing = {}, 0
+    local plan, existing = { source_id = book.chapters[book.current_index].id }, 0
     for index = book.current_index, #book.chapters do
         local chapter = book.chapters[index]
         local checked, cached, cache_err, recoverable = pcall(
@@ -1565,6 +1638,8 @@ function FanqieLite:cache_ahead_plan_is_current(book_id, plan)
     if not book or type(plan) ~= "table" or #plan < 1 or #plan > CACHE_AHEAD_LIMIT then
         return nil
     end
+    if plan.source_id and (not book.chapters[book.current_index]
+            or book.chapters[book.current_index].id ~= plan.source_id) then return nil end
     for _, item in ipairs(plan) do
         local chapter = type(item) == "table" and book.chapters[item.index] or nil
         if not chapter or chapter.id ~= item.id then return nil end
@@ -2181,6 +2256,12 @@ function FanqieLite:fetch_chapter_xhtml(book, index, loading_label)
         elseif chapter_err == CHAPTER_PREVIEW_ERROR then
             parser_kind = "preview"
         end
+        if parser_kind then
+            local reason = parser_kind == "restricted" and "需在番茄小说 App 中解锁"
+                or "官网仅提供预览"
+            return nil, "第 " .. index .. " 章" .. reason
+                .. "。请在官方 App 中查看，本机阅读进度未改变。", parser_kind, "parser"
+        end
         return nil, self:parser_failure_message(
             "解析章节失败", chapter_err, CHAPTER_PARSE_NEXT), parser_kind, "parser"
     end
@@ -2192,13 +2273,13 @@ function FanqieLite:fetch_chapter_xhtml(book, index, loading_label)
     return xhtml
 end
 
-function FanqieLite:write_chapter_cache(book, index, xhtml)
+function FanqieLite:write_chapter_cache(book, index, xhtml, reading_id)
     local chapter = type(book) == "table" and type(book.chapters) == "table"
         and book.chapters[index] or nil
     if not chapter then return nil, "目录已经变化", nil, "catalog" end
     local write_call, path, write_err, prune_warning = pcall(
         self.storage.write_chapter, self.storage,
-        book.id, chapter.id, xhtml)
+        book.id, chapter.id, xhtml, reading_id)
     if not write_call then
         return nil, "保存章节时发生意外错误，无法确认章节缓存写入状态", nil, "uncertain"
     end
@@ -2269,8 +2350,12 @@ function FanqieLite:cache_chapters_ahead(book_id, plan, existing)
                     downloaded > 0 or skipped > 0)
                 return
             end
+            if self:cache_ahead_plan_is_current(book_id, plan) ~= book then
+                self:info("目录或阅读位置已变化，已停止离线准备。已保存的章节仍保留。")
+                return
+            end
             local path, write_err, prune_warning, write_stage =
-                self:write_chapter_cache(book, item.index, xhtml)
+                self:write_chapter_cache(book, item.index, xhtml, plan.source_id)
             if not path then
                 self:show_cache_ahead_result(book.id, cache_ahead_stop_message(
                     downloaded, skipped, item.index, write_stage),
@@ -2328,10 +2413,17 @@ function FanqieLite:open_chapter(book_id, index)
     if cache_err then
         loading_label = "缓存损坏，已拒绝打开；书架和进度未改变。\n正在联网重新获取……"
     end
+    local requested_id, source_index = chapter.id, book.current_index
+    local function still_current()
+        return Library.find(self.library, book_id) == book and book.current_index == source_index
+            and book.chapters[index] and book.chapters[index].id == requested_id
+    end
     self:with_network(function()
+        if not still_current() then self:info("目录或阅读位置已变化，请重新选择章节。"); return end
         local xhtml, fetch_err, fetch_error_kind = self:fetch_chapter_xhtml(
             book, index, loading_label)
         if not xhtml then raise_user_error(fetch_err, fetch_error_kind == "retryable") end
+        if not still_current() then self:info("目录或阅读位置已变化，未保存本次正文。"); return end
         local path, write_err, prune_warning, write_stage =
             self:write_chapter_cache(book, index, xhtml)
         if not path then

@@ -280,6 +280,10 @@ modification_times[protected_path] = -100
 os.remove = function(path) removed[#removed + 1] = path; return true end
 local protected_pruned, protected_err = storage:prune(
     "7633875868615461950", 12, protected_path)
+local reading_path = "/safe-data/fanqielite/7633875868615461950/10000000012.xhtml"
+modification_times[reading_path] = -200
+assert(storage:prune("7633875868615461950",12,protected_path,"10000000012")==1)
+assert(removed[2] and removed[2]~=reading_path and removed[2]~=protected_path)
 os.remove = original_remove
 assert(protected_pruned == 1 and protected_err == nil, "protected prune count is wrong")
 assert(removed[1] ~= protected_path, "newly written chapter was evicted by an older timestamp")

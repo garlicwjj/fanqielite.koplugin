@@ -405,8 +405,10 @@ local function strip_markup(raw)
         end
         local name = tag:match("^<%s*/?%s*([%a][%w_:%-%.]*)")
         local closing = tag:match("^<%s*/") ~= nil
-        if name and (name:lower() == "br"
-                or (closing and (name:lower() == "p" or name:lower() == "div"))) then
+        name = name and name:lower()
+        if name == "br" or (closing and (name == "p" or name == "div"
+                or name == "li" or name == "blockquote" or name == "section"
+                or (name and name:match("^h[1-6]$")))) then
             output[#output + 1] = "\n"
         end
         cursor = end_at + 1
@@ -432,7 +434,8 @@ local function plain_paragraphs(raw)
     if not raw then return nil, 0, markup_err end
     local invalid_entities
     raw, invalid_entities = html_entities(raw)
-    raw = raw:gsub("\r", "")
+    raw = raw:gsub("\r\n?", "\n")
+        :gsub("\226\128[\168\169]", "\n")
         :gsub("\226\128[\139\140\141\142\143]", "")
         :gsub("\239\187\191", "")
     local paragraphs = {}
