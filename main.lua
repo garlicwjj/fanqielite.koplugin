@@ -30,7 +30,7 @@ local Storage = require("fanqielite.storage")
 
 local FanqieLite = WidgetContainer:extend{
     name = "fanqielite",
-    plugin_version = "0.2.0-beta.2-local",
+    plugin_version = "0.2.0-beta.2",
     is_doc_only = false,
 }
 
@@ -1189,13 +1189,13 @@ function FanqieLite:show_settings()
                     .. "Cookie、Token 和二维码票据只在内存中短暂使用，不会保存账号登录，"
                     .. "也不会向番茄账号写入阅读进度。\n\n"
                     .. "插件不接入第三方书源、不下载全本，也不绕过付费、登录或章节锁定。"
-                    .. "JSON 导入会拒绝凭证字段和异常数据；本地导出不含账号凭证、正文或缓存。")
+                    .. "JSON 导入会拒绝凭证字段和异常数据；本地导出不含账号凭证、正文、缓存或本机文件路径。")
             end,
         },
         {
             text = _("完全卸载与安全回退"), callback = function()
                 self:info("插件不会自动删除任何文件。如果以后可能恢复，请先导出本地书架，"
-                    .. "并把 JSON 复制到电脑。完全卸载时请先退出 KOReader，再由电脑仅删除：\n\n"
+                    .. "并把 JSON 复制到电脑。JSON 不含本机文件记录，请另行备份设置。完全卸载时请先退出 KOReader，再由电脑仅删除：\n\n"
                     .. "1. koreader/plugins/fanqielite.koplugin\n"
                     .. "2. 可选：koreader/fanqielite\n"
                     .. "3. 可选：koreader/settings/fanqielite.lua、fanqielite.lua.old、fanqielite.lua.tmp、fanqielite.lua.old.tmp\n"
@@ -1540,12 +1540,12 @@ function FanqieLite:show_home(force_list)
         { text = _("扫码导入我的番茄书架（实验性）"), callback = function() self:show_qr_import_status() end },
         { text = _("添加本机文件"), mandatory = "EPUB / TXT", callback = function() self:choose_local_file() end },
     }
+    add[1].mandatory = _("无需登录")
+    add[2].mandatory = _("本地 JSON")
+    add[3].mandatory = _("手机确认")
     local items = {}
     if count == 0 then
         items = add
-        items[1].mandatory = _("无需登录")
-        items[2].mandatory = _("本地 JSON")
-        items[3].mandatory = _("手机确认")
         items[#items + 1] = settings
         items[#items + 1] = {
             text = _("第一次使用？"),
@@ -1652,7 +1652,7 @@ function FanqieLite:show_home(force_list)
     end
     UIManager:show(Menu:new{
         title = _("我的本地书架"), item_table = items, is_borderless = true,
-        subtitle = count == 0 and "搜书直接读，或扫码导入手机书架" or (count .. " 本  ·  " .. sort_name),
+        subtitle = count == 0 and "可离线添加本机文件，搜书无需登录" or (count .. " 本  ·  " .. sort_name),
     })
 end
 

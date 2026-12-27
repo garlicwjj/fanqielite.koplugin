@@ -87,6 +87,12 @@ plugin = setmetatable({
         }},
     },
     active_book_id = "70000000001",
+    local_files = {
+        [1] = {path="documents/demo.epub", token=canary},
+        [3] = {path="../bad.txt"},
+        [5] = {path="documents/second.txt"},
+        [7] = {path="documents/demo.epub"},
+    },
     ephemeral_session = {
         cookie = canary,
         sessionid = canary,
@@ -98,6 +104,7 @@ plugin = setmetatable({
 
 local state = plugin:state_table()
 local allowed_top = {
+    local_files = true,
     library = true, active_book_id = true, book = true,
     chapters = true, current_index = true, import_path = true,
 }
@@ -120,6 +127,8 @@ local function inspect(value, seen)
     end
 end
 inspect(state)
+assert(#state.local_files == 2 and state.local_files[1].path == "documents/demo.epub"
+    and state.local_files[2].path == "documents/second.txt")
 assert(plugin.ephemeral_session.cookie == canary, "state projection mutated the in-memory session")
 
 import_path_value = "/mnt/us/unsafe\127directory"
@@ -131,6 +140,7 @@ import_path_value = "/mnt/us"
 plugin.persisted_settings = copy(state)
 plugin.settings.data = copy(state)
 plugin.library.books[1].title = "未保存的新标题"
+plugin.local_files[1].path = "documents/different.epub"
 persistence_error = setmetatable({}, { __tostring = function()
     persistence_tostring_calls = persistence_tostring_calls + 1
     return canary
@@ -142,6 +152,7 @@ assert(save_err:find("可安全显示", 1, true), "unsafe persistence error did 
 assert(not save_err:find(canary, 1, true), "unsafe persistence error leaked raw content")
 assert(persistence_tostring_calls == 0, "unsafe persistence error invoked __tostring")
 assert(plugin.library.books[1].title == "本地书籍", "failed save did not restore persisted library")
+assert(#plugin.local_files == 2 and plugin.local_files[1].path == "documents/demo.epub")
 
 plugin.library.books[1].title = "磁盘状态未知的新标题"
 persistence_error = "主设置已替换，但恢复上一版失败"

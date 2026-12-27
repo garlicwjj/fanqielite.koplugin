@@ -13,6 +13,7 @@ local function copy(value, seen)
 end
 
 local raw_settings = {
+    local_files = {[2]={path="documents/a.txt"}, [5]={path="documents/b.epub"}},
     library = {
         version = 1,
         books = {
@@ -118,6 +119,7 @@ local plugin = setmetatable({
 plugin:init()
 
 assert(written_candidate, "startup normalization was not saved")
+assert(#written_candidate.local_files == 2 and written_candidate.local_files[2].path == "documents/b.epub")
 assert(#written_candidate.library.books == 2, "startup normalization lost a sparse book")
 assert(#written_candidate.library.books[1].chapters == 2,
     "startup normalization lost a sparse chapter")

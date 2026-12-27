@@ -23,7 +23,16 @@ end
 function Local.load(saved)
     local list, seen = {}, {}
     if type(saved) ~= "table" then return list end
-    for _, item in ipairs(saved) do
+    -- A missing entry must not hide all later books on the next save.
+    local keys = {}
+    for key in pairs(saved) do
+        if type(key) == "number" and key > 0 and key % 1 == 0 then
+            keys[#keys + 1] = key
+        end
+    end
+    table.sort(keys)
+    for _, key in ipairs(keys) do
+        local item = saved[key]
         if type(item)=="table" and valid(item.path) and not seen[item.path] then
             seen[item.path]=true
             list[#list+1]={path=item.path, added_at=stamp(item.added_at), last_opened_at=stamp(item.last_opened_at)}
