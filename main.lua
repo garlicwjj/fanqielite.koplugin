@@ -22,6 +22,7 @@ local EphemeralSession = require("fanqielite.ephemeral_session")
 local Import = require("fanqielite.import")
 local Library = require("fanqielite.library")
 local Local = require("fanqielite.localbooks")
+local Continuous = require("fanqielite.continuous")
 local NetworkTask = require("fanqielite.networktask")
 local Parser = require("fanqielite.parser")
 local Persistence = require("fanqielite.persistence")
@@ -232,6 +233,15 @@ function FanqieLite:current_reader_chapter()
 
     root = root:gsub("/+$", "")
     local prefix = root .. "/"
+    -- History can reopen the absolute form of a relative KOReader data path.
+    local absolute = false
+    if file:sub(1, #prefix) ~= prefix and root == "./fanqielite" then
+        local ok, base = pcall(DataStorage.getFullDataDir, DataStorage)
+        if ok and type(base) == "string" and base:sub(1,1) == "/" then
+            prefix = base:gsub("/+$", "") .. "/fanqielite/"
+            absolute = true
+        end
+    end
     if file:sub(1, #prefix) ~= prefix then
         return nil, nil, "当前打开的不是 Fanqie Lite 章节。"
             .. "此快捷操作不会影响普通 EPUB、PDF 或其他插件的书籍。"
@@ -262,7 +272,7 @@ function FanqieLite:current_reader_chapter()
 
     local checked, cached = pcall(
         self.storage.cached_chapter, self.storage, book_id, chapter_id)
-    if not checked or cached ~= file then
+    if not checked or cached ~= (absolute and root .. "/" .. relative or file) then
         return nil, nil, "无法安全确认当前章节缓存，已停止切换。"
             .. "本地书架、阅读进度和缓存没有改变。"
             .. "请从书籍页重新打开本章；若持续出现，请重启 KOReader。"
@@ -788,9 +798,56 @@ function FanqieLite:show_empty_search()
     })
 end
 
+-- Keep a bounded stack of plugin-owned pages. Dialogs and network prompts
+-- sit above it; the file manager should never be their only background.
+function FanqieLite:close_pages(keep)
+    local pages = self.shelf_pages or {}
+    while #pages > (keep or 0) do
+        local page = table.remove(pages)
+        if UIManager.close then UIManager:close(page.widget) end
+    end
+end
+
+function FanqieLite:refresh_detail()
+    for _, page in ipairs(self.shelf_pages or {}) do
+        local view = page.widget
+        if view.detail and view.books and view.books[1] then
+            view.cached = self:safe_cached_count(view.books[1].id)
+            UIManager:setDirty(view, "ui")
+        end
+    end
+end
+
+function FanqieLite:present(role, widget)
+    self.shelf_pages = self.shelf_pages or {}
+    local pages = self.shelf_pages
+    for i, page in ipairs(pages) do
+        if role == "home" or page.role == role then
+            self:close_pages(i-1)
+            break
+        end
+    end
+    pages[#pages+1] = {role=role, widget=widget}
+    widget.stop_events_propagation = true
+    widget.shelf_back = function()
+        if not pages[#pages] or pages[#pages].widget ~= widget then return true end
+        self:close_pages(#pages-1)
+        self:refresh_detail()
+        if #pages == 0 and role ~= "home" then self:show_home() end
+        return true
+    end
+    -- KOReader's Menu also invokes close_callback on selection. Override
+    -- explicit Back instead, so a choice that opens a dialog keeps its page.
+    if widget.item_table then
+        widget.onClose = widget.shelf_back
+        widget.onCloseAllMenus = widget.shelf_back
+    end
+    UIManager:show(widget)
+end
+
 local function show_shelf_panel(plugin, title, items, books)
     local function plain()
-        UIManager:show(Menu:new{ title = title, item_table = items, is_borderless = true })
+        plugin:present("panel", Menu:new{ title = title, item_table = items, is_borderless = true })
     end
     if Device.screen and Device.isTouchDevice and Device:isTouchDevice()
             and Device.screen:getHeight() >= Device.screen:getWidth()
@@ -807,7 +864,7 @@ local function show_shelf_panel(plugin, title, items, books)
                 back = items[#items].callback, retry = books and items[#items-1].callback,
             }
         end)
-        if ok and panel then UIManager:show(panel); return end
+        if ok and panel then plugin:present("panel", panel); return end
     end
     plain()
 end
@@ -1272,7 +1329,7 @@ function FanqieLite:show_sort_menu()
         text = _("返回我的本地书架"),
         callback = function() self:show_home() end,
     }
-    UIManager:show(Menu:new{
+    self:present("sort", Menu:new{
         title = _("选择书架排序"), item_table = items, is_borderless = true,
     })
 end
@@ -1391,7 +1448,7 @@ function FanqieLite:show_chapter_search_results(book_id, query, matches, truncat
         text = _("返回书籍页面"),
         callback = function() self:show_book(book.id) end,
     }
-    UIManager:show(Menu:new{
+    self:present("matches", Menu:new{
         title = "章节查找：“" .. query .. "”",
         item_table = items,
         is_borderless = true,
@@ -1474,6 +1531,7 @@ end
 
 -- ReaderReady runs on the new reader instance, not the departing file manager.
 function FanqieLite:onReaderReady()
+    Continuous.attach(self)
     if not self.local_files or #self.local_files==0 then return end
     local file=self.ui and self.ui.document and self.ui.document.file
     local relative=Local.relative(Device.home_dir,file)
@@ -1485,10 +1543,16 @@ function FanqieLite:onReaderReady()
     end
 end
 
+function FanqieLite:onCloseDocument()
+    Continuous.detach(self)
+    self:close_pages()
+end
+
 function FanqieLite:open_local_file(relative)
     if not Local.find(self.local_files,relative) then self:info("此文件已从书架移除。"); return end
     local file=Local.resolve(Device.home_dir,relative)
     if not file then self:show_local_file(relative); return end
+    self:close_pages()
     if self.ui and self.ui.document and self.ui.document.file==file then return end
     local ok,result=pcall(FileManager.openFile,self.ui,file)
     if not ok or result==false then self:info("KOReader 无法打开此文件，请检查格式或文件是否完整。") end
@@ -1521,7 +1585,7 @@ function FanqieLite:show_local_file(relative)
         end },
         { text=_("返回我的本地书架"),callback=function() self:show_home() end },
     }
-    UIManager:show(Menu:new{title=relative:match("[^/]+$"),subtitle=relative:match("^(.+)/") or "本机文件",
+    self:present("book", Menu:new{title=relative:match("[^/]+$"),subtitle=relative:match("^(.+)/") or "本机文件",
         item_table=actions,is_borderless=true})
 end
 
@@ -1543,7 +1607,7 @@ function FanqieLite:show_shelf_actions(title, actions)
     actions[#actions + 1] = {
         text = _("返回我的本地书架"), callback = function() self:show_home() end,
     }
-    UIManager:show(Menu:new{ title = title, item_table = actions, is_borderless = true })
+    self:present("actions", Menu:new{ title = title, item_table = actions, is_borderless = true })
 end
 
 function FanqieLite:show_home(force_list)
@@ -1661,14 +1725,14 @@ function FanqieLite:show_home(force_list)
                     open = function(id) self:show_book(id) end,
                 }
             end)
-            if ok and grid then UIManager:show(grid); return end
+            if ok and grid then self:present("home", grid); return end
         end
         if can_grid then
             items[#items + 1] = { text = _("切换到封面书架"), callback = function() self:show_home() end }
         end
         for _, book in ipairs(books) do items[#items + 1] = shelf_row(self, book) end
     end
-    UIManager:show(Menu:new{
+    self:present("home", Menu:new{
         title = _("我的本地书架"), item_table = items, is_borderless = true,
         subtitle = count == 0 and "可离线添加本机文件，搜书无需登录" or (count .. " 本  ·  " .. sort_name),
     })
@@ -1683,6 +1747,7 @@ local function cache_ahead_summary(downloaded, existing)
 end
 
 function FanqieLite:show_cache_ahead_result(book_id, message, offer_offline_list)
+    self:refresh_detail()
     if not offer_offline_list then self:info(message); return end
     UIManager:show(ConfirmBox:new{
         flush_events_on_show = true,
@@ -1901,7 +1966,7 @@ function FanqieLite:show_offline_chapters(book_id)
         text = _("返回书籍"),
         callback = function() self:show_book(book.id) end,
     }
-    UIManager:show(Menu:new{
+    self:present("offline", Menu:new{
         title = book.title .. "\n可离线章节（" .. tostring(#entries) .. " 章）",
         item_table = items,
         is_borderless = true,
@@ -2026,9 +2091,9 @@ function FanqieLite:show_book(book_id, plain)
                 cover = function() self:update_cover(book_id) end,
             }
         end)
-        if ok and view then UIManager:show(view); return end
+        if ok and view then self:present("book", view); return end
     end
-    UIManager:show(Menu:new{
+    self:present(plain and "more" or "book", Menu:new{
         title = book.title, subtitle = book.author ~= "" and book.author or nil,
         item_table = items, is_borderless = true,
     })
@@ -2112,6 +2177,7 @@ function FanqieLite:confirm_clear_cache(book_id)
         ok_text = _("清理"),
         ok_callback = function()
             local count, err, unexpected = self:safe_clear_book(book_id)
+            self:refresh_detail()
             if unexpected then
                 self:info("缓存清理意外中断，无法确认所有目标文件的最终状态。\n\n"
                     .. "部分数字 XHTML 可能已经删除；书架和阅读进度没有改变，"
@@ -2218,7 +2284,7 @@ function FanqieLite:show_catalog_range(book_id, start_index, end_index)
         item_table = items,
         is_borderless = true,
     }
-    UIManager:show(menu)
+    self:present("range", menu)
     local selected = book.current_index >= start_index and book.current_index <= end_index
         and (book.current_index - start_index + 1) or 1
     if menu.onGotoPage then menu:onGotoPage(menu:getPageNumber(selected)) end
@@ -2261,14 +2327,15 @@ function FanqieLite:show_catalog(book_id)
         item_table = items,
         is_borderless = true,
     }
-    UIManager:show(menu)
+    self:present("catalog", menu)
     if menu.onGotoPage then menu:onGotoPage(menu:getPageNumber(selected)) end
 end
 
 function FanqieLite:open_file(path, after_open_callback)
-    local open_call = pcall(
+    self:close_pages()
+    local open_call, result = pcall(
         FileManager.openFile, self.ui, path, nil, nil, nil, after_open_callback)
-    if not open_call then
+    if not open_call or result == false then
         self:info("无法打开章节文件，已停止进入阅读器。\n\n"
             .. "本地书架和缓存没有删除；从网页导入的阅读位置仍会保留供重试。"
             .. "当前书籍可能已记录为本章。"
@@ -2373,12 +2440,17 @@ function FanqieLite:prepare_chapter_open(book, index, path, cache_written, prune
 end
 
 function FanqieLite:open_prepared_chapter(
-        book, index, path, imported_position, pending_consumption)
+        book, index, path, imported_position, pending_consumption, crossing)
     local after_open_callback
-    if pending_consumption then
+    if pending_consumption or crossing then
         local book_id = book.id
         after_open_callback = function(reader_ui)
-            self:after_reader_ready(reader_ui, book_id, index, imported_position)
+            if pending_consumption then
+                self:after_reader_ready(reader_ui, book_id, index, imported_position)
+            end
+            if crossing then
+                pcall(Continuous.land, reader_ui, path, crossing.direction)
+            end
         end
     end
     return self:open_file(path, after_open_callback)
@@ -2525,6 +2597,7 @@ function FanqieLite:cache_chapters_ahead(book_id, plan, existing)
             end
             downloaded = downloaded + 1
             if prune_warning then
+                self:refresh_detail()
                 self:info("离线准备已停止：第 " .. tostring(item.index)
                     .. " 章已经保存，但较早缓存自动清理未完成。\n\n"
                     .. cache_ahead_summary(downloaded, skipped)
@@ -2540,7 +2613,7 @@ function FanqieLite:cache_chapters_ahead(book_id, plan, existing)
         downloaded > 0 or skipped > 0)
 end
 
-function FanqieLite:open_chapter(book_id, index)
+function FanqieLite:open_chapter(book_id, index, crossing)
     local book = Library.find(self.library, book_id)
     index = tonumber(index)
     if not book or not index or not book.chapters[index] then
@@ -2562,7 +2635,7 @@ function FanqieLite:open_chapter(book_id, index)
             self:prepare_chapter_open(book, index, cached)
         if not ready then self:info(position_or_err); return end
         self:open_prepared_chapter(
-            book, index, cached, position_or_err, pending_consumption)
+            book, index, cached, position_or_err, pending_consumption, crossing)
         return
     end
     local loading_label = "正在读取第 " .. tostring(index) .. " 章……"
@@ -2571,7 +2644,8 @@ function FanqieLite:open_chapter(book_id, index)
     end
     local requested_id, source_index = chapter.id, book.current_index
     local function still_current()
-        return Library.find(self.library, book_id) == book and book.current_index == source_index
+        return (not crossing or crossing.current())
+            and Library.find(self.library, book_id) == book and book.current_index == source_index
             and book.chapters[index] and book.chapters[index].id == requested_id
     end
     self:with_network(function()
@@ -2581,7 +2655,7 @@ function FanqieLite:open_chapter(book_id, index)
         if not xhtml then raise_user_error(fetch_err, fetch_error_kind == "retryable") end
         if not still_current() then self:info("目录或阅读位置已变化，未保存本次正文。"); return end
         local path, write_err, prune_warning, write_stage =
-            self:write_chapter_cache(book, index, xhtml)
+            self:write_chapter_cache(book, index, xhtml, crossing and crossing.source)
         if not path then
             if write_stage == "uncertain" then
                 raise_user_error(write_err .. ".\n\n"
@@ -2591,12 +2665,14 @@ function FanqieLite:open_chapter(book_id, index)
             end
             raise_user_error(write_err)
         end
-        local ready, position_or_err, pending_consumption =
-            self:prepare_chapter_open(book, index, path, true, prune_warning)
-        if not ready then raise_user_error(position_or_err) end
         UIManager:nextTick(function()
+            if not still_current() then return end
+            local called, ready, position_or_err, pending_consumption = pcall(
+                self.prepare_chapter_open, self, book, index, path, true, prune_warning)
+            if not called then self:info("章节已缓存，但未能准备阅读，请从目录重试。"); return end
+            if not ready then self:info(position_or_err); return end
             local opened = self:open_prepared_chapter(
-                book, index, path, position_or_err, pending_consumption)
+                book, index, path, position_or_err, pending_consumption, crossing)
             if opened and prune_warning then
                 UIManager:nextTick(function() self:show_cache_prune_warning(prune_warning) end)
             end

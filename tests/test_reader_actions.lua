@@ -184,4 +184,123 @@ assert(#opened == 2, "unknown chapter path navigated by current_index fallback")
 assert(infos[#infos]:find("不在本地目录", 1, true),
     "unknown chapter path did not explain the stale directory state")
 
+-- Simulate KOReader dispatching EndOfBook inside onGotoViewRel. The old
+-- reader must still be alive when the rolling handler finishes.
+local queue, native = {}, 0
+stubs["ui/uimanager"].nextTick = function(_, callback) queue[#queue+1]=callback end
+local function tick() assert(#queue==1); table.remove(queue,1)() end
+local function path(i) return root .. "/" .. first_book_id .. "/" .. chapter_ids[i] .. ".xhtml" end
+local status = {onEndOfBook=function() native=native+1 end}
+local rolling = {current_page=2, view={view_mode="page"}}
+function rolling:onGotoViewRel(n)
+    if n==1 then return status:onEndOfBook() end
+    self.current_page=self.current_page+n
+end
+local finish, turn = status.onEndOfBook, rolling.onGotoViewRel
+plugin.ui.status, plugin.ui.rolling = status, rolling
+plugin.ui.document.file = "/books/normal.epub"
+plugin:onReaderReady()
+assert(status.onEndOfBook==finish and rolling.onGotoViewRel==turn)
+plugin.ui.document.file=path(2)
+cache_mode="unsafe"
+plugin:onReaderReady()
+assert(status.onEndOfBook==finish)
+cache_mode="valid"
+plugin:onReaderReady()
+local land, opened_path
+plugin.open_chapter=nil
+plugin.prepare_chapter_open=function() return true end
+plugin.open_file=function(_,target,cb) opened_path,land=target,cb; return true end
+plugin.with_network=function() error("cached crossing requested Wi-Fi") end
+rolling:onGotoViewRel(1)
+rolling:onGotoViewRel(1)
+assert(not opened_path and native==0)
+tick()
+assert(opened_path==path(3) and land)
+local page, percent
+local target={document={file=opened_path},rolling={
+    view={view_mode="page"},onGotoPage=function(_,p) page=p end,
+    onGotoPercent=function(_,p) percent=p end}}
+land(target)
+assert(page==1)
+opened_path=nil
+rolling:onGotoViewRel(-1)
+assert(rolling.current_page==1 and #queue==0)
+rolling:onGotoViewRel(-1)
+tick()
+assert(opened_path==path(1))
+land(target)
+assert(percent==nil)
+target.document.file=opened_path
+land(target)
+assert(percent==100)
+opened_path=nil
+rolling.view.view_mode="scroll"
+rolling.current_pos=0
+rolling:onGotoViewRel(-1)
+tick()
+assert(opened_path==path(1))
+opened_path=nil
+status:onEndOfBook()
+rolling.current_pos=10
+tick()
+assert(not opened_path)
+plugin.network_wait={}
+status:onEndOfBook()
+assert(#queue==0)
+plugin.network_wait=nil
+status:onEndOfBook()
+plugin:onCloseDocument()
+tick()
+assert(not opened_path and status.onEndOfBook==finish and rolling.onGotoViewRel==turn)
+plugin.ui.document.file=path(3)
+plugin:onReaderReady()
+status:onEndOfBook()
+tick()
+assert(not opened_path and infos[#infos]:find("最后一章") and native==0)
+plugin:onCloseDocument()
+plugin.ui.document.file=path(1)
+plugin:onReaderReady()
+rolling.current_pos=0
+rolling:onGotoViewRel(-1)
+tick()
+assert(not opened_path and infos[#infos]:find("第一章"))
+-- A network callback delivered after leaving the reader cannot switch files.
+local deferred
+plugin.with_network=function(_,cb) deferred=cb end
+storage.cached_chapter=function(_,_,id)
+    if id==chapter_ids[1] then return path(1) end
+end
+status:onEndOfBook()
+tick()
+assert(deferred)
+local fetches=0
+plugin.fetch_chapter_xhtml=function() fetches=fetches+1;return "xhtml" end
+plugin.write_chapter_cache=function(_,b,i,html,source)
+    assert(b==first_book and i==2 and source==chapter_ids[1])
+    return path(2)
+end
+deferred()
+tick()
+assert(fetches==1 and opened_path==path(2))
+opened_path=nil
+status:onEndOfBook()
+tick()
+plugin.shelf_pages={{}}
+deferred()
+assert(fetches==1 and not opened_path)
+plugin.shelf_pages=nil
+plugin:onCloseDocument()
+deferred()
+assert(fetches==1 and not opened_path)
+plugin.ui.document.file=path(1)
+storage.root="./fanqielite"
+stubs.datastorage.getFullDataDir=function() return "/mock/koreader" end
+storage.cached_chapter=function(_,b,c) return storage.root.."/"..b.."/"..c..".xhtml" end
+plugin:onReaderReady()
+assert(plugin.continuous)
+plugin:onCloseDocument()
+plugin.ui.document.file="/other/fanqielite/"..first_book_id.."/"..chapter_ids[1]..".xhtml"
+plugin:onReaderReady()
+assert(not plugin.continuous)
 print("reader action tests passed")

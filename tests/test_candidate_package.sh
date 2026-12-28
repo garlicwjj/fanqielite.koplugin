@@ -50,6 +50,7 @@ fanqielite.koplugin/docs/bookshelf-format.md
 fanqielite.koplugin/docs/compatibility-matrix.md
 fanqielite.koplugin/fanqielite/
 fanqielite.koplugin/fanqielite/export.lua
+fanqielite.koplugin/fanqielite/continuous.lua
 fanqielite.koplugin/fanqielite/covergrid.lua
 fanqielite.koplugin/fanqielite/cover.lua
 fanqielite.koplugin/fanqielite/ephemeral_session.lua

@@ -10,7 +10,8 @@ local Device = require("device")
 local Identifier = require("fanqielite.identifier")
 local lfs = require("libs/libkoreader-lfs")
 local floor = math.floor
-local Grid = Input:extend{ modal = true, covers_fullscreen = true, stop_events_propagation = true }
+-- Regular pages must not float above KOReader menus, file pickers or keyboards.
+local Grid = Input:extend{ modal = false, covers_fullscreen = true, stop_events_propagation = true }
 
 local function thumbnail(storage, id, w, h)
     if not Identifier.valid(id) or not storage.parent then return end
@@ -50,7 +51,11 @@ function Grid:onCloseWidget()
 end
 
 function Grid:onShow() UI:setDirty(self, "ui") end
-function Grid:onClose() UI:close(self); return true end
+function Grid:onClose()
+    if self.shelf_back then return self.shelf_back() end
+    UI:close(self)
+    return true
+end
 
 function Grid:turn(delta)
     if self.page + delta >= 1 and self.page + delta <= self.pages then
@@ -74,8 +79,13 @@ function Grid:onShelfTap(_, ges)
         local p = ges.pos
         if p.x >= zone.x and p.x < zone.x + zone.w and p.y >= zone.y and p.y < zone.y + zone.h then
             if zone.delta then return self:turn(zone.delta) end
-            self:onClose()
-            if zone.action then zone.action() end
+            if self.shelf_back then
+                if not zone.action or zone.action == self.back then self:onClose()
+                else zone.action() end
+            else
+                self:onClose()
+                if zone.action then zone.action() end
+            end
             break
         end
     end
@@ -330,7 +340,10 @@ end
 function Grid:paintTo(bb)
     if not pcall(self.draw,self,bb) and not self.failed then
         self.failed = true
-        UI:nextTick(function() self:onClose(); self.list() end)
+        UI:nextTick(function()
+            if not self.shelf_back then self:onClose() end
+            self.list()
+        end)
     end
 end
 

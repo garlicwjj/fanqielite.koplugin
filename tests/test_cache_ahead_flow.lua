@@ -120,7 +120,18 @@ local function find_item(text)
     end
 end
 
-plugin:show_book(book_id)
+local shelf = {page=3}
+local detail = {detail=true, books={book}, cached=1}
+local closed = {}
+UIManager.close=function(_,w) closed[w]=true end
+UIManager.setDirty=function(_,w) assert(w==detail) end
+plugin:present("home",shelf)
+plugin:present("book",detail)
+plugin:show_catalog(book_id)
+local catalog=shown
+catalog:onClose()
+assert(closed[catalog] and not closed[detail] and not closed[shelf])
+plugin:show_book(book_id,true)
 local prepare_item = find_item("准备离线阅读（最多 5 章）")
 assert(prepare_item, "book details did not expose explicit offline preparation")
 prepare_item.callback()
@@ -133,6 +144,14 @@ assert(shown.text:find("不下载整本书", 1, true),
 shown.ok_callback()
 assert(network_calls == 5 and #writes == 5,
     "offline preparation did not limit itself to five missing chapters")
+assert(detail.cached==6 and not closed[detail] and not closed[shelf])
+local more=plugin.shelf_pages[3].widget
+more:onClose()
+assert(closed[more] and #plugin.shelf_pages==2)
+detail.shelf_back()
+assert(closed[detail] and not closed[shelf] and shelf.page==3)
+shelf.shelf_back()
+assert(closed[shelf] and #plugin.shelf_pages==0)
 for index = 1, 5 do
     assert(writes[index] == chapters[index + 1].id,
         "offline preparation did not preserve chapter order or skip existing cache")

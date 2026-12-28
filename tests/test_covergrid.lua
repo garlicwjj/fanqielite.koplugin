@@ -109,6 +109,13 @@ fresh:paintTo(bb)
 fresh.cached = nil
 fresh:paintTo(bb)
 assert(labels["尚未缓存"] and labels["缓存检查失败"])
+local backed = false
+fresh.shelf_back = function() backed=true;return true end
+tap(fresh,.75,.80)
+assert(not backed and taps.detail=="prepare" and freed<images)
+tap(fresh,.1,.05)
+assert(backed)
+fresh.shelf_back=nil
 tap(fresh,.1,.05)
 assert(freed == images)
 for _,size in ipairs({{600,800},{1072,1448}}) do
