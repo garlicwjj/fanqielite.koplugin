@@ -6,6 +6,10 @@ function Continuous.detach(plugin)
     local state = plugin.continuous
     if not state then return end
     plugin.continuous = nil
+    if state.tab and state.tab.callback == state.shelf then
+        state.tab.callback = state.old_tab
+    end
+    if state.ui.onHome == state.shelf then state.ui.onHome = state.old_home end
     if state.status.onEndOfBook == state.finish then
         state.status.onEndOfBook = state.old_finish
     end
@@ -76,6 +80,66 @@ function Continuous.attach(plugin)
     end
     plugin.continuous = state
     status.onEndOfBook, rolling.onGotoViewRel = state.finish, state.turn
+    state.ui = ui
+    -- SimpleUI may bind the file-browser tab when ReaderUI is shown, after
+    -- ReaderReady. Chain only the current instance, after that binding.
+    if ui.menu then
+        UI:nextTick(function()
+            if not active() then return end
+            local menu = ui.menu
+            local tab = menu.menu_items and menu.menu_items.filemanager
+            -- MenuSorter moves tab definitions out of menu_items on first use.
+            for _, item in ipairs(menu.tab_item_table or {}) do
+                if item.id == "filemanager" then tab = item; break end
+            end
+            state.old_home = ui.onHome
+            state.shelf = function()
+                if not active() then return end
+                if menu.onTapCloseMenu then menu:onTapCloseMenu() end
+                plugin:show_home()
+                return true
+            end
+            if tab and type(tab.callback) == "function" then
+                state.tab, state.old_tab = tab, tab.callback
+                tab.callback = state.shelf
+            end
+            if type(state.old_home) == "function" then ui.onHome = state.shelf end
+        end)
+    end
+end
+
+function Continuous.leave(plugin)
+    local state = plugin.continuous
+    if not state then return end
+    plugin:close_pages()
+    if state.old_tab then return state.old_tab() end
+    if state.old_home then return state.old_home(state.ui) end
+end
+
+-- Keep the last painted frame over the file manager while KOReader loads
+-- the next XHTML. Never replace global UI functions or change user settings.
+function Continuous.switch(plugin, path, after_open)
+    local reader = require("apps/reader/readerui")
+    local container = require("ui/widget/container/widgetcontainer")
+    local frame = container:new{ covers_fullscreen=true }
+    local simple = plugin.ui.simpleui
+    local suppress = simple and plugin.ui._simpleui_reload_patched
+    local old = suppress and simple._suppress_closing_notice
+    local function release()
+        if not frame then return end
+        local widget = frame
+        frame = nil
+        UI:close(widget)
+    end
+    UI:show(frame)
+    if suppress then simple._suppress_closing_notice = true end
+    local ok, result = pcall(reader.showReader, reader, path, nil, true, nil, after_open)
+    if suppress then simple._suppress_closing_notice = old end
+    if not ok or result == false then release(); return false end
+    -- showReader queues its document load before this cleanup, including on
+    -- devices without SimpleUI. Failure must not leave a fullscreen blocker.
+    UI:nextTick(release)
+    return true
 end
 
 -- Run after KOReader restores the target's sidecar. Explicit resume opens

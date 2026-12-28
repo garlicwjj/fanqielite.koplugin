@@ -313,7 +313,7 @@ end
 function FanqieLite:addToMainMenu(menu_items)
     menu_items.fanqielite = {
         text = _("番茄小说（实验版）"), sorting_hint = "more_tools",
-        callback = function() self:show_home() end,
+        callback = function() self:show_home(self.continuous ~= nil) end,
     }
 end
 
@@ -1655,7 +1655,11 @@ function FanqieLite:show_home(force_list)
             items[1] = {
                 text = action .. "  " .. recent.title, bold = true,
                 mandatory = "第 " .. current .. " 章",
-                callback = function() self:open_chapter(recent.id, current) end,
+                callback = function()
+                    local live, position = self:current_reader_chapter()
+                    if live == recent and position == current then self:close_pages(); return end
+                    self:open_chapter(recent.id, current)
+                end,
             }
             -- Only offer adjacent chapters for the verified open document.
             if reading then
@@ -1693,7 +1697,8 @@ function FanqieLite:show_home(force_list)
                 callback = function() self:show_book(recent.id) end,
             }
         end
-        items[#items + 1] = {
+        local add_index = #items + 1
+        items[add_index] = {
             text = _("添加书籍"), mandatory = _("搜索 · 扫码 · 文件"),
             callback = function() self:show_shelf_actions(_("添加书籍"), { add[1], add[2], add[3], add[4] }) end,
         }
@@ -1709,10 +1714,15 @@ function FanqieLite:show_home(force_list)
                         callback = function() fill_covers(self) end }
                 end
                 actions[#actions+1] = settings
+                if self.continuous and (self.continuous.old_tab or self.continuous.old_home) then
+                    actions[#actions+1] = { text = _("返回 KOReader"), callback = function()
+                        Continuous.leave(self)
+                    end }
+                end
                 self:show_shelf_actions(_("查找与管理"), actions)
             end,
         }
-        local can_grid = not reading and Device.screen and Device.isTouchDevice
+        local can_grid = Device.screen and Device.isTouchDevice
             and Device:isTouchDevice() and Device.screen:getHeight() >= Device.screen:getWidth()
         if can_grid and not force_list then
             local ok, grid = pcall(function()
@@ -1720,7 +1730,7 @@ function FanqieLite:show_home(force_list)
                     storage = self.storage, books = books, recent = items[1], featured = recent,
                     start_page = self.cover_page,
                     page_changed = function(page) self.cover_page = page end,
-                    add = items[2].callback, manage = items[3].callback,
+                    add = items[add_index].callback, manage = items[add_index+1].callback,
                     list = function() self:show_home(true) end,
                     open = function(id) self:show_book(id) end,
                 }
@@ -1728,7 +1738,13 @@ function FanqieLite:show_home(force_list)
             if ok and grid then self:present("home", grid); return end
         end
         if can_grid then
-            items[#items + 1] = { text = _("切换到封面书架"), callback = function() self:show_home() end }
+            local shelf = { text = _("切换到封面书架"), callback = function() self:show_home() end }
+            if reading then
+                shelf.text = _("返回 Fanqie Lite 书架")
+                table.insert(items, 1, shelf)
+            else
+                items[#items+1] = shelf
+            end
         end
         for _, book in ipairs(books) do items[#items + 1] = shelf_row(self, book) end
     end
@@ -2333,8 +2349,14 @@ end
 
 function FanqieLite:open_file(path, after_open_callback)
     self:close_pages()
-    local open_call, result = pcall(
-        FileManager.openFile, self.ui, path, nil, nil, nil, after_open_callback)
+    local open_call, result
+    if self.continuous and self.ui.document then
+        if self.ui.document.file == path then return true end
+        open_call, result = pcall(Continuous.switch, self, path, after_open_callback)
+    else
+        open_call, result = pcall(
+            FileManager.openFile, self.ui, path, nil, nil, nil, after_open_callback)
+    end
     if not open_call or result == false then
         self:info("无法打开章节文件，已停止进入阅读器。\n\n"
             .. "本地书架和缓存没有删除；从网页导入的阅读位置仍会保留供重试。"

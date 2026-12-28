@@ -303,4 +303,48 @@ plugin:onCloseDocument()
 plugin.ui.document.file="/other/fanqielite/"..first_book_id.."/"..chapter_ids[1]..".xhtml"
 plugin:onReaderReady()
 assert(not plugin.continuous)
+local ui, manager = plugin.ui, stubs["ui/uimanager"]
+local browser, menu_closed = 0, 0
+local function original() browser=browser+1 end
+local tab = {callback=original}
+ui.menu={menu_items={filemanager=tab},onTapCloseMenu=function() menu_closed=menu_closed+1 end}
+ui.onHome=original
+ui.document.file=path(1)
+plugin:onReaderReady()
+local simple_tab=function() browser=browser+2 end
+tab.callback=simple_tab
+tab.id="filemanager"
+ui.menu.tab_item_table={tab}
+ui.menu.menu_items.filemanager=nil
+tick()
+tab.callback()
+ui:onHome()
+assert(home_calls==3 and menu_closed==2 and browser==0)
+require("fanqielite.continuous").leave(plugin)
+assert(browser==2)
+local frame, ready
+WidgetContainer.new=function(_,spec) return spec end
+manager.show=function(_,widget) frame=widget end
+manager.close=function(_,widget) assert(frame==widget); frame=nil end
+ui.simpleui={}
+ui._simpleui_reload_patched=true
+package.loaded["apps/reader/readerui"]={showReader=function(_,file,provider,seamless,forced,cb)
+    assert(file==path(2) and seamless and frame.covers_fullscreen)
+    assert(ui.simpleui._suppress_closing_notice)
+    ready=cb
+end}
+plugin.open_file=nil
+local function landed() end
+assert(plugin:open_file(path(2),landed))
+assert(ready==landed and not ui.simpleui._suppress_closing_notice)
+tick()
+assert(not frame)
+package.loaded["apps/reader/readerui"].showReader=function() error("failed") end
+assert(not plugin:open_file(path(2),landed))
+assert(not frame and not ui.simpleui._suppress_closing_notice)
+plugin:onCloseDocument()
+assert(tab.callback==simple_tab and ui.onHome==original)
+plugin.ui.document.file="/books/ordinary.epub"
+plugin:onReaderReady()
+assert(tab.callback==simple_tab and ui.onHome==original and #queue==0)
 print("reader action tests passed")

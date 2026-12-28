@@ -298,6 +298,29 @@ shown.item_table[2].callback()
 assert(opened_id == recent_id and opened_index == 2,
     "last chapter previous action did not capture its target")
 
+stubs.device.screen={getHeight=function() return 1448 end,getWidth=function() return 1072 end}
+stubs.device.isTouchDevice=function() return true end
+package.loaded["fanqielite.covergrid"]={new=function(_,t) return t end}
+plugin.continuous={old_home=function() end}
+boundary_book.current_index=2
+plugin:show_home()
+local grid=shown
+assert(grid.featured==boundary_book and grid.recent)
+grid.add()
+assert(shown.title=="添加书籍")
+grid.manage()
+assert(shown.title=="查找与管理" and shown.item_table[5].text=="返回 KOReader")
+grid.list()
+assert(shown.item_table[1].text=="返回 Fanqie Lite 书架")
+shown.item_table[1].callback()
+assert(shown.featured==boundary_book)
+opened_index=nil
+shown.recent.callback()
+assert(not opened_index and #plugin.shelf_pages==0)
+plugin.continuous=nil
+stubs.device.screen=nil
+package.loaded["fanqielite.covergrid"]=nil
+
 plugin.library = { version = 1, sort = "recent", books = {{
     id = unread_id, title = "等待目录", author = "", chapters = {},
     current_index = 1, last_opened_at = 0,
