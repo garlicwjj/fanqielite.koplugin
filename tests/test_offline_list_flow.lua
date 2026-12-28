@@ -53,6 +53,7 @@ local storage = {
     verified_cached_chapter_ids = function()
         if inventory_mode == "throw" then error(inventory_canary) end
         if inventory_mode == "unreadable" then return nil, nil, inventory_canary end
+        if inventory_mode == "fresh" then return {}, {} end
         local readable = {}
         for chapter_id, available in pairs(cached) do
             if available then readable[chapter_id] = true end
@@ -121,6 +122,10 @@ assert(info_message:find("暂无完整的可离线章节", 1, true)
         and info_message:find("准备离线阅读", 1, true),
     "empty offline list did not guide the user to prepare chapters")
 assert(network_calls == 0, "empty offline list unexpectedly requested Wi-Fi")
+assert(info_message:find("损坏的缓存", 1, true))
+inventory_mode = "fresh"
+plugin:show_offline_chapters(book_id)
+assert(info_message:find("尚未缓存", 1, true) and not info_message:find("损坏", 1, true))
 
 inventory_mode = "unreadable"
 plugin:show_offline_chapters(book_id)

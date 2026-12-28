@@ -95,6 +95,20 @@ local function cache_error_detail(detail)
     return detail
 end
 
+-- Never display raw filesystem errors or paths in cache diagnostics.
+local function cache_hint(detail)
+    if detail == "无法读取缓存目录" or detail == "无法读取缓存状态" then
+        return "无法读取缓存目录或文件，请检查设备存储是否可用。"
+    elseif detail == "缓存路径不是目录" or detail == "缓存路径不是普通文件" then
+        return "缓存位置被其他文件或目录占用，已停止操作。"
+    elseif detail == "缓存标识无效" then
+        return "书籍或章节编号异常，请刷新目录。"
+    elseif type(detail) == "string" and detail:find("安全范围", 1, true) then
+        return "无法核实缓存路径的安全范围，已停止操作。"
+    end
+    return "本机缓存检查异常。"
+end
+
 local function export_error_detail(detail)
     if type(detail) ~= "string" or detail == "" then
         return "导出操作没有返回可安全显示的错误说明"
@@ -947,9 +961,13 @@ function FanqieLite:start_qr_import()
             and "已读取官网提供的最近章节；章节内位置不会同步。"
             or "官网本次未提供可验证的阅读进度，只导入书架信息。"
         local logout_note = notice and ("\n\n" .. notice) or ""
+        local duplicates, unsupported = result.duplicates or 0, result.unsupported or 0
+        local counts = "官网返回 " .. (#books + duplicates + unsupported) .. " 条"
+            .. (duplicates > 0 and ("，合并重复 " .. duplicates .. " 条") or "")
+            .. (unsupported > 0 and ("，跳过不支持类型 " .. unsupported .. " 条") or "")
         UIManager:show(ConfirmBox:new{
             flush_events_on_show = true,
-            text = "官方书架读取完成，账号凭证已从插件内存中清除。\n\n"
+            text = counts .. "。\n账号凭证已从插件内存中清除。\n\n"
                 .. "新增 " .. tostring(new_count) .. " 本，更新 "
                 .. tostring(update_count) .. " 本。\n" .. progress_note
                 .. "\n已有目录、章节缓存和本机阅读进度不会被覆盖。"
@@ -1689,7 +1707,7 @@ function FanqieLite:preload_next(book_id, source_id, next_id)
         if not book then self:info("当前章节或目录已变化，请重新选择预载。"); return end
         local ok, cached, err, recoverable = pcall(self.storage.cached_chapter, self.storage, book_id, next_id)
         if not ok or (err and not recoverable) then
-            self:info("无法安全检查下一章缓存，已停止预载。"); return
+            self:info("无法安全检查下一章缓存，已停止预载。\n" .. cache_hint(err)); return
         end
         if cached then self:info("第 " .. target .. " 章已可离线阅读。", 3); return end
         return book, target
@@ -1732,7 +1750,8 @@ function FanqieLite:plan_cache_ahead(book_id)
         local checked, cached, cache_err, recoverable = pcall(
             self.storage.cached_chapter, self.storage, book.id, chapter.id)
         if not checked or (cache_err and not recoverable) then
-            return nil, nil, "无法安全检查本地缓存，请重启 KOReader 后返回书籍页重试"
+            return nil, nil, "无法安全检查本地缓存。\n" .. cache_hint(cache_err)
+                .. "\n请重启 KOReader 后返回书籍页重试"
         end
         if cached then
             existing = existing + 1
@@ -1837,10 +1856,11 @@ end
 function FanqieLite:show_offline_chapters(book_id)
     local book = Library.find(self.library, book_id)
     if not book then self:info("这本书已不在本地书架中"); return end
-    local inventory_call, readable = pcall(
+    local inventory_call, readable, damaged, inventory_err = pcall(
         self.storage.verified_cached_chapter_ids, self.storage, book.id)
     if not inventory_call or type(readable) ~= "table" then
         self:info("无法安全读取离线缓存列表。\n\n"
+            .. cache_hint(inventory_err) .. "\n"
             .. "没有联网，也没有修改书架、阅读进度或缓存；"
             .. "请重启 KOReader 后返回本书重试。")
         return
@@ -1857,7 +1877,10 @@ function FanqieLite:show_offline_chapters(book_id)
         end
     end
     if #entries == 0 then
-        self:info("本书暂无完整的可离线章节。\n\n"
+        local reason = type(damaged) == "table" and next(damaged)
+            and "检测到损坏的缓存，请联网重新打开对应章节。"
+            or "尚未缓存当前目录中的章节。"
+        self:info("本书暂无完整的可离线章节。\n" .. reason .. "\n\n"
             .. "联网打开章节，或在书籍页选择“准备离线阅读（最多 5 章）”。"
             .. "本次没有联网或修改任何数据。")
         return
@@ -2472,7 +2495,8 @@ function FanqieLite:cache_chapters_ahead(book_id, plan, existing)
             self.storage.cached_chapter, self.storage, book.id, item.id)
         if not cache_call or (cache_err and not recoverable) then
             self:show_cache_ahead_result(book.id, cache_ahead_stop_message(
-                downloaded, skipped, item.index, "cache"), downloaded > 0 or skipped > 0)
+                downloaded, skipped, item.index, "cache") .. "\n" .. cache_hint(cache_err),
+                downloaded > 0 or skipped > 0)
             return
         end
         if cached then
@@ -2526,8 +2550,9 @@ function FanqieLite:open_chapter(book_id, index)
     local chapter = book.chapters[index]
     local cache_call, cached, cache_err, recoverable_cache = pcall(
         self.storage.cached_chapter, self.storage, book.id, chapter.id)
-    if not cache_call then
+    if not cache_call or (cache_err and not recoverable_cache) then
         self:info("无法安全检查本地缓存，已停止打开章节。\n\n"
+            .. cache_hint(cache_err) .. "\n"
             .. "本地书架、阅读进度和缓存没有改变。"
             .. "请返回书籍页重试；若持续出现，请重启 KOReader。")
         return
@@ -2538,12 +2563,6 @@ function FanqieLite:open_chapter(book_id, index)
         if not ready then self:info(position_or_err); return end
         self:open_prepared_chapter(
             book, index, cached, position_or_err, pending_consumption)
-        return
-    end
-    if cache_err and not recoverable_cache then
-        self:info("无法安全检查本地缓存，已停止打开章节。\n\n"
-            .. "本地书架、阅读进度和缓存没有改变。"
-            .. "请返回书籍页重试；若持续出现，请重启 KOReader。")
         return
     end
     local loading_label = "正在读取第 " .. tostring(index) .. " 章……"

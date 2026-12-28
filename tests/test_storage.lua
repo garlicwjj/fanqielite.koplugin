@@ -100,6 +100,43 @@ assert(not Storage.is_cache_name(string.rep("9", 65) .. ".xhtml"),
     "oversized numeric filename accepted as owned cache")
 assert(storage:cached_count("7633875868615461950") == 1, "cached count must ignore temporary and unowned files")
 
+do
+    local fs = require("libs/libkoreader-lfs")
+    local original, original_mkdir = fs.attributes, fs.mkdir
+    local id, chapter = "7633875868615461950", "10000000001"
+    local path = storage.root .. "/" .. id
+    local errno, made = 2, false
+    fs.attributes = function(p)
+        if made and p == path then return "directory" end
+        return nil, canary, errno
+    end
+    fs.mkdir = function(p) assert(p == path); made = true; return true end
+    assert(storage:cached_count(id) == 0)
+    local cached, err = storage:cached_chapter(id, chapter)
+    assert(not cached and not err and not made)
+    local readable = assert(storage:verified_cached_chapter_ids(id))
+    assert(next(readable) == nil)
+    errno = 13
+    assert(storage:cached_count(id) == nil and storage:book_dir(id) == nil and not made)
+    errno = nil
+    names[#names+1] = id
+    assert(storage:cached_count(id) == nil and storage:book_dir(id) == nil and not made)
+    names[#names] = nil
+    dir_error = unsafe_error()
+    assert(storage:cached_count(id) == nil)
+    dir_error = nil
+    symlink_modes[path] = "link"
+    assert(storage:book_dir(id) == nil and not made)
+    symlink_modes[path] = nil
+    assert(storage:cached_count(id) == 0 and not made)
+    assert(storage:chapter_path(id, chapter) == path .. "/" .. chapter .. ".xhtml" and made)
+    errno = 13
+    assert(select(2, storage:cached_chapter(id, chapter)) == "无法读取缓存状态")
+    errno = 2
+    assert(select(2, storage:cached_chapter(id, chapter)) == nil)
+    fs.attributes, fs.mkdir = original, original_mkdir
+end
+
 local count = assert(storage:clear_book("7633875868615461950"))
 os.remove = original_remove
 

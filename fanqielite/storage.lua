@@ -125,6 +125,29 @@ local function safe_regular_cache_file(storage, book_id, directory, name)
     return path
 end
 
+-- LuaFileSystem variants return nil alone, nil/message, or nil/message/errno.
+-- When errno is unavailable, verify absence without parsing localized messages.
+local function cache_mode(parent, name, failure)
+    local path = parent .. "/" .. name
+    local ok, mode, err, errno = pcall(lfs.attributes, path, "mode")
+    if not ok then return nil, failure end
+    if mode then return mode end
+    if errno ~= nil and errno ~= 2 then return nil, failure end
+    if errno == nil and err ~= nil then
+        local entries = directory_entries(parent)
+        if not entries then return nil, failure end
+        for _, entry in ipairs(entries) do
+            if entry == name then return nil, failure end
+        end
+    end
+    -- stat also reports ENOENT for a dangling link. Never replace one.
+    local checked, link, _, link_errno = pcall(lfs.symlinkattributes, path, "mode")
+    if not checked or link or (link_errno ~= nil and link_errno ~= 2) then
+        return nil, failure
+    end
+    return nil
+end
+
 local function safe_book_directory(storage, book_id, create)
     if not Identifier.valid(book_id) then
         return nil, "缓存标识无效"
@@ -132,10 +155,9 @@ local function safe_book_directory(storage, book_id, create)
     local real_root, root_err = safe_storage_root(storage)
     if not real_root then return nil, root_err end
     local path = storage.root .. "/" .. book_id
-    local attributes_call, mode, attributes_err = pcall(lfs.attributes, path, "mode")
-    if not attributes_call then return nil, "无法读取缓存目录" end
+    local mode, attributes_err = cache_mode(storage.root, book_id, "无法读取缓存目录")
     if mode == nil then
-        if attributes_err then return nil, "无法读取缓存目录" end
+        if attributes_err then return nil, attributes_err end
         if not create then return nil end
         if not mkdir(path) then return nil, "无法创建缓存目录" end
         mode = "directory"
@@ -273,17 +295,14 @@ function Storage:cached_chapter(book_id, item_id)
     end
     local directory, directory_err = safe_book_directory(self, book_id, false)
     if not directory then return nil, directory_err end
-    local path = directory .. "/" .. item_id .. ".xhtml"
-    local attributes_call, mode = pcall(lfs.attributes, path, "mode")
-    if not attributes_call then return nil, "无法读取缓存状态" end
-    if mode == nil then return nil end
+    local mode, err = cache_mode(directory, item_id .. ".xhtml", "无法读取缓存状态")
+    if mode == nil then return nil, err end
     if mode ~= "file" then return nil, "缓存路径不是普通文件" end
     local safe_path, file_err = safe_cache_file(self, book_id, directory, item_id .. ".xhtml")
     if not safe_path then return nil, file_err end
-    path = safe_path
-    local valid, validation_err = verify_chapter_file(path)
+    local valid, validation_err = verify_chapter_file(safe_path)
     if not valid then return nil, validation_err, true end
-    return path
+    return safe_path
 end
 
 function Storage:verified_cached_chapter_ids(book_id)

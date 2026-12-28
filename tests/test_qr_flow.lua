@@ -67,7 +67,7 @@ function QrTask.finish(ticket)
             chapter_id = "7134567890123456701",
             chapter_title = "第一章",
         },
-    }}, { logout_ok = true, progress_found = true }
+    }}, { logout_ok = true, progress_found = true, duplicates = 1, unsupported = 2 }
 end
 package.preload["fanqielite.qr_import_task"] = function() return QrTask end
 
@@ -124,6 +124,7 @@ assert(shown.ok_text == "显示二维码")
 shown.ok_callback()
 assert(not visible, "QR must close before the import confirmation")
 assert(shown.text:find("新增 1 本，更新 0 本", 1, true))
+assert(shown.text:find("官网返回 4 条，合并重复 1 条，跳过不支持类型 2 条", 1, true))
 assert(shown.text:find("不会获得 App 内的章节阅读权限",1,true))
 assert(shown.text:find("账号凭证已从插件内存中清除", 1, true))
 assert(plugin.qr_session:status().state == "ready_to_confirm")

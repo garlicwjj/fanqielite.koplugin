@@ -495,6 +495,7 @@ NetworkTask.get = function()
 end
 plugin:open_chapter("1234567890", 1)
 local unsafe_cache_failure = infos[#infos]
+assert(unsafe_cache_failure:find("安全范围", 1, true))
 assert(unsafe_cache_network_calls == 0,
     "unsafe cache boundary started a network recovery request")
 assert(unsafe_cache_failure:find("无法安全检查本地缓存", 1, true),

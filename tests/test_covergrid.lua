@@ -103,6 +103,13 @@ for _, test in ipairs({
     assert(taps.detail == test[3], "wrong detail action: "..test[3])
 end
 assert(labels["联网获取目录并开始阅读"] and labels["继续阅读"] and labels["已缓存 2 章"])
+local fresh = detail(false)
+fresh.cached = 0
+fresh:paintTo(bb)
+fresh.cached = nil
+fresh:paintTo(bb)
+assert(labels["尚未缓存"] and labels["缓存检查失败"])
+tap(fresh,.1,.05)
 assert(freed == images)
 for _,size in ipairs({{600,800},{1072,1448}}) do
     width,height=size[1],size[2]

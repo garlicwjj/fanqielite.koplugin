@@ -254,7 +254,8 @@ function Grid:draw(bb)
         label(book.title,pad,h*.494,wide,23,true,black,"center")
         label(book.author ~= "" and book.author or "作者未标注",pad,h*.536,wide,15,false,gray,"center")
         local status = bar(book,pad,h*.652,wide)
-        local cache = self.cached and ("已缓存 "..self.cached.." 章") or "缓存状态不可读"
+        local cache = self.cached == 0 and "尚未缓存"
+            or self.cached and ("已缓存 "..self.cached.." 章") or "缓存检查失败"
         label(status,pad,h*.613,wide*.5,15,true)
         label(cache,w/2,h*.613,wide*.5,15,false,gray,"right")
         if n > 0 then

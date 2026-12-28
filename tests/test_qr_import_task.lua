@@ -58,6 +58,7 @@ local Protocol = {
             kind = "success",
             logout_ok = true,
             progress_found = true,
+            duplicates = 1, unsupported = finish_mode == "invalid_count" and 500 or 2,
             payload = {
                 format = "fanqielite-bookshelf",
                 version = 1,
@@ -83,6 +84,9 @@ local books, result = assert(Task.finish(start.poll_ticket))
 assert(#books == 1 and books[1].title == "任务测试书")
 assert(books[1].imported_progress.chapter_id == "7134567890123456701")
 assert(result.logout_ok == true and result.progress_found == true)
+assert(result.duplicates == 1 and result.unsupported == 2)
+finish_mode = "invalid_count"
+assert(Task.finish(start.poll_ticket) == nil)
 
 finish_mode = "network"
 local failed, failure = Task.finish(start.poll_ticket)

@@ -96,6 +96,8 @@ local shelf_errors = {
     shelf_json = "官网书架返回内容无法解析（S2）。",
     shelf_rejected = "官网未接受书架请求（S3），请确认同一账号能打开官网书架。",
     shelf_items = "书架条目格式或数量异常（S4）。",
+    shelf_partial = "官网提示还有未返回的书目，已停止导入（S6）。",
+    shelf_unsupported = "官网返回的条目均不是当前支持的小说类型（S7）。",
     details_encode = "无法生成书籍详情请求（D1）。",
     details_json = "书籍详情返回内容无法解析（D2）。",
     details_rejected = "官网未接受书籍详情请求（D3）。",
@@ -308,6 +310,7 @@ local function shelf_ids(payload)
     local list = payload.data.book_shelf_info
     if #list > Import.MAX_BOOKS then return nil end
     local output, seen = {}, {}
+    local duplicates, unsupported = 0, 0
     local count = 0
     for key in pairs(list) do
         count = count + 1
@@ -322,13 +325,17 @@ local function shelf_ids(payload)
             if not seen[item.book_id] then
                 seen[item.book_id] = true
                 output[#output + 1] = item.book_id
+            else
+                duplicates = duplicates + 1
             end
         elseif not ((type(book_type) == "number" and book_type == math.floor(book_type))
                 or (type(book_type) == "string" and book_type:match("^%d%d?%d?$"))) then
             return nil
+        else
+            unsupported = unsupported + 1
         end
     end
-    return output
+    return output, duplicates, unsupported
 end
 
 local function clean_cover(value)
@@ -408,8 +415,15 @@ local function fetch_books(transport, jar, options)
     local shelf = decode_json(shelf_response.body)
     if not shelf then return nil, "shelf_json" end
     if tonumber(shelf.code) ~= 0 then return nil, "shelf_rejected" end
-    local ids = shelf_ids(shelf)
+    local ids, duplicates, unsupported = shelf_ids(shelf)
     if not ids then return nil, "shelf_items" end
+    for _, field in ipairs({"has_more", "hasMore"}) do
+        local more = shelf.data[field]
+        if more == true or more == 1 or more == "1" or more == "true" then
+            return nil, "shelf_partial"
+        end
+    end
+    if #ids == 0 and unsupported > 0 then return nil, "shelf_unsupported" end
     if #ids == 0 then return nil, "empty_bookshelf" end
     local body = encode_json({ book_ids = ids })
     if not body then return nil, "details_encode" end
@@ -448,7 +462,7 @@ local function fetch_books(transport, jar, options)
         format = Import.FORMAT,
         version = Import.VERSION,
         books = books,
-    }, nil, progress_found
+    }, nil, progress_found, duplicates, unsupported
 end
 
 local function logout(transport, jar)
@@ -541,7 +555,8 @@ function Protocol.finish(start, options)
     end
     if not confirmed then jar:clear(); return { kind = "error", code = "expired" } end
 
-    local fetched, payload, fetch_err, progress_found = pcall(fetch_books, transport, jar, options)
+    local fetched, payload, fetch_err, progress_found, duplicates, unsupported =
+        pcall(fetch_books, transport, jar, options)
     local exited, logout_ok = pcall(logout, transport, jar)
     jar:clear()
     logout_ok = exited and logout_ok == true
@@ -556,6 +571,8 @@ function Protocol.finish(start, options)
         payload = payload,
         logout_ok = logout_ok,
         progress_found = progress_found,
+        duplicates = duplicates,
+        unsupported = unsupported,
     }
 end
 

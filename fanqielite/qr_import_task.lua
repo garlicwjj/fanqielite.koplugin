@@ -1,6 +1,7 @@
 local EphemeralTask = require("fanqielite.ephemeral_task")
 local Protocol = require("fanqielite.qr_protocol")
 local Result = require("fanqielite.ephemeral_result")
+local Import = require("fanqielite.import")
 local rapidjson = require("rapidjson")
 
 local Task = {}
@@ -131,6 +132,8 @@ function Task.finish(poll_ticket, options)
             payload = payload,
             logout_ok = outcome.logout_ok == true,
             progress_found = outcome.progress_found == true,
+            duplicates = outcome.duplicates,
+            unsupported = outcome.unsupported,
         })
     end, true)
     if not wire then return nil, task_err end
@@ -138,11 +141,13 @@ function Task.finish(poll_ticket, options)
     if not exact_fields(envelope, {
             kind = true, code = true, payload = true,
             logout_ok = true, progress_found = true,
+            duplicates = true, unsupported = true,
         }) then
         return nil, messages.invalid_response
     end
     if envelope.kind == "error" then
         if envelope.payload ~= nil or envelope.progress_found ~= nil
+                or envelope.duplicates ~= nil or envelope.unsupported ~= nil
                 or not Protocol.safe_error_codes[envelope.code]
                 or (envelope.logout_ok ~= nil and type(envelope.logout_ok) ~= "boolean") then
             return nil, messages.invalid_response
@@ -165,7 +170,15 @@ function Task.finish(poll_ticket, options)
     end
     local books = Result.decode(envelope.payload)
     if not books then return nil, messages.invalid_response end
+    for _, key in ipairs({"duplicates", "unsupported"}) do
+        local n = envelope[key]
+        if type(n) ~= "number" or n < 0 or n % 1 ~= 0 then return nil, messages.invalid_response end
+    end
+    if #books + envelope.duplicates + envelope.unsupported > Import.MAX_BOOKS then
+        return nil, messages.invalid_response
+    end
     return books, {
+        duplicates = envelope.duplicates, unsupported = envelope.unsupported,
         logout_ok = envelope.logout_ok,
         progress_found = envelope.progress_found,
     }

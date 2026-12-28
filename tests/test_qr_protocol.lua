@@ -75,6 +75,7 @@ function client:request(operation, input)
         return response({ code = 0, data = { book_shelf_info = {
             { book_id = "7134567890123456789", book_type = 0 },
             { book_id = "7134567890123456789", book_type = "0" },
+            { book_type = 3 },
         } } })
     elseif operation == "details" then
         local posted = rapidjson.decode(input.body)
@@ -111,6 +112,7 @@ assert(Protocol.validate_start(start, options, true))
 local outcome = Protocol.finish(start, options)
 assert(outcome.kind == "success" and outcome.logout_ok == true)
 assert(outcome.progress_found == true and #outcome.payload.books == 1)
+assert(outcome.duplicates == 1 and outcome.unsupported == 1)
 local book = outcome.payload.books[1]
 assert(book.id == "7134567890123456789" and book.title == "协议测试书")
 assert(book.author == "测试作者" and book.cover_url == "https://example.invalid/cover.jpg")
@@ -179,7 +181,7 @@ for reason, expected_calls in pairs({ dns = 4, timeout = 2, interrupted = 2, lim
     assert(failure.code == reason and attempts == expected_calls)
 end
 
-for _, mode in ipairs({ "timeout", "limited", "invalid", "exception", "missing" }) do
+for _, mode in ipairs({ "timeout", "limited", "invalid", "exception", "missing", "partial", "unsupported" }) do
     local attempts, exits = 0, 0
     local transport = {}
     function transport:request(operation, input)
@@ -187,6 +189,9 @@ for _, mode in ipairs({ "timeout", "limited", "invalid", "exception", "missing" 
             attempts = attempts + 1
             if mode == "exception" then error("private") end
             if mode == "invalid" then return response({ code = -1 }) end
+            if mode == "partial" or mode == "unsupported" then
+                return response({code=0, data={has_more=mode=="partial", book_shelf_info={{book_type=1}}}})
+            end
             if mode == "limited" or (mode == "timeout" and attempts == 1) then
                 return nil, "private", mode
             end
@@ -201,7 +206,8 @@ for _, mode in ipairs({ "timeout", "limited", "invalid", "exception", "missing" 
     if mode == "timeout" then assert(attempts == 2 and result.kind == "success")
     else
         local expected = { invalid = "shelf_rejected", limited = "shelf_limited",
-            exception = "shelf_exception", missing = "details_items" }
+            exception = "shelf_exception", missing = "details_items",
+            partial = "shelf_partial", unsupported = "shelf_unsupported" }
         assert(attempts == 1 and result.code == expected[mode])
     end
 end
