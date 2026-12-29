@@ -1,6 +1,6 @@
 # Fanqie Lite 5 分钟安装指南
 
-本文只适用于**已经能够正常打开 KOReader** 的 Kindle。当前文件是候选测试包说明，不代表稳定版已经发布。
+本文只适用于**已经能够正常打开 KOReader** 的 Kindle。本文对应 [0.2.0-beta.2 公开测试版](https://github.com/garlicwjj/fanqielite.koplugin/releases/tag/v0.2.0-beta.2)，不是稳定版。
 
 ## 安装前准备
 
